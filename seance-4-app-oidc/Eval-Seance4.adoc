@@ -1,0 +1,147 @@
+= Séance 4 — Exercice d'évaluation
+:author: Timothée Robert
+:toc: left
+:toc-title: Sommaire
+:icons: font
+:source-highlighter: highlightjs
+
+À distribuer en début de séance 4 (30 minutes, 20 points). Porte sur la séance 3 : fédération d'identité, rôles, sessions et déconnexion, journal d'évènements, révocation.
+
+toc::[]
+
+== EXERCICE A — ÉVALUATION (30 minutes, 20 points)
+
+[IMPORTANT]
+.Conditions
+====
+Aucun document, aucune machine. Lorsqu'une question porte sur un extrait numéroté, citez les **numéros de lignes**.
+====
+
+**Contexte.** Le cabinet d'architectes _Atelier Plan_ utilise deux applications internes : **Plans**, où sont déposés les dessins, et **Devis**. Leur connexion est déléguée à un serveur Keycloak. Les dessinateurs indépendants qui travaillent pour le cabinet entrent avec leur compte **GitLab**.
+
+=== Question A1 – Fédération d'identité (4 points)
+
+a) Compléter le tableau. **(1,5 pt)**
+
+[cols="1,1,2", options="header"]
+|===
+| Échange
+| Client
+| Fournisseur d'identité
+
+| Plans ↔ Keycloak
+|
+|
+
+| Keycloak ↔ GitLab
+|
+|
+|===
+
+b) Une dessinatrice indépendante entre pour la première fois par GitLab. Que contient sa fiche dans Keycloak ? Qui vérifie son mot de passe ? **(1 pt)**
+
+c) Le cabinet impose un second facteur aux comptes qui portent le rôle `+associe+` : Keycloak le demande après le mot de passe, sur son formulaire de connexion. Une associée relie son compte à GitLab et entre désormais par le bouton GitLab. Le second facteur lui est-il encore demandé ? Expliquer, et proposer une parade. **(1,5 pt)**
+
+=== Question A2 – Lire et corriger une règle de rôles (5 points)
+
+L'application _Plans_ déduit ses droits des rôles portés par le jeton d'accès. Trois niveaux existent : `+Gestionnaire+` (tous les droits), `+Dessinateur+` (dépôt de plans) et `+Lecteur+` (consultation).
+
+[source,php]
+----
+1.   function roleDansPlans(array $jeton): string
+2.   {
+3.       $roles = $jeton['realm_access']['roles'];
+4.
+5.       return in_array('associe', $roles) ? 'Gestionnaire'
+6.            : (in_array('dessinateur', $roles) ? 'Gestionnaire' : 'Lecteur');
+7.   }
+----
+
+a) Que renvoie cette fonction pour chacun de ces jetons ? **(1,5 pt)**
+
+[cols="1,2,1", options="header"]
+|===
+| Jeton
+| `+realm_access.roles+`
+| Rôle renvoyé
+
+| 1
+| `+["dessinateur"]+`
+|
+
+| 2
+| `+["associe", "dessinateur"]+`
+|
+
+| 3
+| `+["default-roles-atelier"]+`
+|
+|===
+
+b) Cette fonction contient **deux** défauts. Pour chacun : le numéro de ligne, la conséquence, la correction. **(2 pts)**
+
+c) Le dernier cas renvoie `+'Lecteur'+`. Pourquoi est-ce le bon choix ? **(0,5 pt)**
+
+d) Un associé retire le rôle `+dessinateur+` à un indépendant dont la mission se termine, **pendant que celui-ci utilise** _Plans_. Perd-il ses droits immédiatement ? Quand ? **(1 pt)**
+
+=== Question A3 – Sessions et déconnexion (4 points)
+
+Lina se connecte à _Plans_ à 8 h 30, puis ouvre _Devis_ dans un autre onglet.
+
+a) Saisit-elle de nouveau son mot de passe pour _Devis_ ? Combien de sessions existent alors, et chez qui ? **(1,5 pt)**
+
+b) Lina clique sur « Déconnexion » dans _Plans_. Cette déconnexion ne prévient pas Keycloak. Compléter. **(1,5 pt)**
+
+[cols="1,1", options="header"]
+|===
+| Session de Lina…
+| Ouverte ou fermée ?
+
+| … chez Plans
+|
+
+| … chez Keycloak
+|
+
+| … chez Devis
+|
+|===
+
+c) Elle quitte son poste, que partage un stagiaire. Que peut faire le stagiaire ? Quelle modification de _Plans_ l'en empêcherait ? **(1 pt)**
+
+=== Question A4 – Exploiter un journal d'évènements (4 points)
+
+Extrait du journal de Keycloak.
+
+[source,text]
+----
+1.   14:02:11  LOGIN          user=l.petit  ip=10.0.2.31     client=plans
+2.   14:02:11  CODE_TO_TOKEN  user=l.petit  ip=10.0.0.8      client=plans
+3.   14:20:45  LOGIN          user=l.petit  ip=10.0.2.31     client=devis
+4.   14:20:45  CODE_TO_TOKEN  user=l.petit  ip=10.0.0.9      client=devis
+5.   16:47:03  LOGIN_ERROR    user=l.petit  ip=198.51.100.7  client=devis   error=invalid_user_credentials
+6.   16:47:09  LOGIN_ERROR    user=l.petit  ip=198.51.100.7  client=devis   error=invalid_user_credentials
+7.   16:47:30  LOGIN          user=l.petit  ip=198.51.100.7  client=devis
+----
+
+Le réseau du cabinet utilise les adresses en `+10.0.+`. Le verrouillage des comptes est réglé sur 3 échecs.
+
+a) À la ligne 3, l.petit a-t-il ressaisi son mot de passe ? Justifier. **(1 pt)**
+
+b) Pourquoi l'adresse de la ligne 2 n'est-elle pas celle de la ligne 1 ? **(1 pt)**
+
+c) Décrire ce qui se passe aux lignes 5 à 7. Pourquoi est-ce préoccupant ? Pourquoi le verrouillage n'a-t-il rien empêché ? **(1 pt)**
+
+d) Citer une information que ce journal ne doit **jamais** contenir, et une raison de ne pas le conserver indéfiniment. **(1 pt)**
+
+=== Question A5 – Couper un accès (3 points)
+
+Le jeton d'accès émis par Keycloak vit **10 minutes**. _Plans_ renouvelle son jeton à chaque expiration ; _Devis_ ne le fait pas et garde sa propre session **12 heures**.
+
+Soupçonnant une intrusion, l'administrateur ferme à 16 h 50 toutes les sessions de l.petit dans Keycloak. l.petit était connecté aux deux applications depuis 8 h 30 ; le dernier jeton d'accès de _Plans_ avait été émis à 16 h 44.
+
+a) Jusqu'à quelle heure, au plus tard, _Plans_ reste-t-il utilisable avec ce compte ? **(1 pt)**
+
+b) Et _Devis_ ? **(1 pt)**
+
+c) On propose de ramener la durée de vie du jeton à 1 minute. Donner un avantage et un inconvénient. **(1 pt)**

@@ -78,6 +78,15 @@ bash outils/charger-depart.sh depart-seance-1      # état de départ + démarra
 
 | http://localhost:3001
 | Gitea (séance 3, démarré sur demande)
+
+| http://localhost:8000
+| l'application _Parc_ (séance 4, démarrée sur demande)
+
+| http://localhost:8001
+| l'API du parc (séance 4)
+
+| http://localhost:8002
+| une API volontairement vulnérable, cible du volet attaque (séance 4)
 |===
 
 Keycloak s'appelle `+keycloak.localhost+` et non `+localhost+` : c'est ce qui permet au navigateur **et** au conteneur Grafana de le joindre à la même adresse (voir les commentaires de `+environnement/compose.yaml+`).
@@ -100,6 +109,9 @@ Keycloak s'appelle `+keycloak.localhost+` et non `+localhost+` : c'est ce qui pe
 
 | `+outils/verifier-seance-3.sh+`
 | Fin de séance 3 : fournisseur GitHub, rôles, déconnexion, journal, Gitea
+
+| `+outils/verifier-seance-4.sh+`
+| Fin de séance 4 : client `+parc+`, tests des classes, parcours complet, jetons falsifiés
 
 | `+outils/decoder-jwt.sh+`
 | Afficher l'en-tête et le contenu d'un jeton JWT
@@ -131,6 +143,44 @@ docker compose --profile gitea up -d
 ----
 
 Sa configuration vit dans son propre volume : `+charger-depart.sh+` l'efface avec le reste, et les points de départ ne la restaurent pas.
+
+== L'application et l'API de la séance 4
+
+Elles sont écrites en PHP et ne démarrent que sur demande, depuis le dossier `+environnement+` :
+
+[source,bash]
+----
+docker compose --profile seance4 up -d
+----
+
+[cols="2,5", options="header"]
+|===
+| Dossier de `+seance-4-app-oidc/+`
+| Contenu
+
+| `+app-php/+`
+| l'application _Parc_, client OpenID Connect avec PKCE ; `+src/ClientOidc.php+` est à compléter
+
+| `+api/+`
+| l'API, qui vérifie les jetons ; `+src/VerificateurJeton.php+` est à compléter
+
+| `+corrige/+`
+| les deux classes complètes (professeur)
+
+| `+demos-vulnerables/+`
+| une API à la vérification défaillante, à ne jamais recopier : c'est la cible du volet attaque
+
+| `+attaques/+`
+| l'outil qui fabrique un jeton modifié
+|===
+
+Les tests des deux classes s'exécutent sans réseau :
+
+[source,bash]
+----
+docker compose run --rm appli php tests/tester.php
+docker compose run --rm api php tests/tester.php
+----
 
 == Points de départ de séance
 

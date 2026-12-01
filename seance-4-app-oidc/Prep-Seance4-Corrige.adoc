@@ -1,0 +1,175 @@
+= Séance 4 — Exercice de préparation — Corrigé
+:author: Timothée Robert
+:toc: left
+:toc-title: Sommaire
+:icons: font
+:source-highlighter: highlightjs
+
+Corrigé de l'exercice de préparation distribué en fin de séance 4. Il n'est pas noté ; les repères de barème donnent l'ordre de grandeur de ce que vaudra chaque type de question à l'évaluation globale.
+
+toc::[]
+
+== Question B1 – Le parcours avec PKCE
+
+a) **Public.** Son code est exécuté dans le navigateur du client : tout ce qu'il contient est lisible par celui qui l'utilise. Il ne peut garder aucun secret.
+
+b) Ordre : **2, 5, 7, 3, 6, 4, 1, 8**.
+
+_Repère de barème : tout juste, la totalité des points ; une seule inversion, la moitié. L'inversion la plus fréquente : placer 6 après 4. L'état se contrôle **avant** d'utiliser le code._
+
+c)
+
+[cols="1,4,2", options="header"]
+|===
+| Valeur
+| Voyage-t-elle dans l'adresse ?
+| Combien de fois sert-elle ?
+
+| l'état
+| oui, à l'aller et au retour
+| une fois
+
+| le défi
+| oui, à l'aller
+| une fois
+
+| le vérificateur
+| **non** : il va directement de l'application à Keycloak
+| une fois
+|===
+
+d) Le défi est l'**empreinte SHA-256** du vérificateur, encodée en base64url. SHA-256 est à sens unique : on ne remonte pas du défi au vérificateur, et celui-ci est trop long pour être deviné.
+
+== Question B2 – Corriger une vérification de jeton
+
+a) Ligne **10** : la signature est vérifiée sur le **contenu seul**. Keycloak signe le texte `+en-tête.contenu+` ; la vérification échoue donc toujours. Correction :
+
+[source,php]
+----
+$verdict = openssl_verify($enTete64 . '.' . $contenu64, Base64Url::decoder($signature64), $this->clePublique, OPENSSL_ALGO_SHA256);
+----
+
+b) Trois défauts parmi :
+
+[cols="1,4,5,4", options="header"]
+|===
+| Ligne
+| Défaut
+| Ce qu'il permet
+| Correction
+
+| **11**
+| seul le verdict `+0+` est refusé
+| le verdict `+-1+` (erreur) est accepté
+| `+if ($verdict !== 1)+`
+
+| **3 à 10**
+| l'algorithme annoncé par l'en-tête n'est jamais contrôlé
+| on ne maîtrise pas ce que l'on vérifie
+| décoder l'en-tête et refuser tout ce qui n'est pas `+RS256+`
+
+| **15**
+| ni l'émetteur ni le destinataire ne sont contrôlés
+| un jeton d'un autre realm ou d'une autre application est accepté
+| comparer `+iss+` et `+azp+` aux valeurs attendues
+
+| **3**
+| le nombre de parties n'est pas contrôlé
+| un texte quelconque provoque une erreur PHP au lieu d'un refus propre
+| `+if (count($parties) !== 3)+`
+
+| **6**
+| `+exp+` est lu sans valeur de repli
+| un jeton sans `+exp+` déclenche un avertissement PHP
+| `+($contenu['exp'] ?? 0) <= time()+`
+|===
+
+_Repère de barème : un point par défaut si la ligne et la correction sont justes._
+
+c) Avant la vérification de la signature, le contenu est ce que l'expéditeur a voulu écrire : la date d'expiration lue ligne 6 a peut-être été choisie par un attaquant. On ne lit rien d'un jeton avant d'avoir établi qu'il est authentique.
+
+== Question B3 – À chaque attaque son contrôle
+
+[cols="2,4", options="header"]
+|===
+| Attaque
+| Contrôle
+
+| 1. rôle ajouté au jeton
+| **B** — la signature ne correspond plus au contenu
+
+| 2. algorithme `+none+`
+| **F** — l'API impose RS256
+
+| 3. jeton volé la veille
+| **D** — il a expiré
+
+| 4. code lu dans un historique
+| **E** — le voleur n'a pas le vérificateur
+
+| 5. lien piégé vers un autre site
+| **C** — Keycloak refuse l'adresse de retour
+
+| 6. retour forcé avec un code choisi
+| **A** — l'état ne correspond à aucune demande
+|===
+
+_L'erreur à prévenir : répondre E pour l'attaque 5. PKCE ne protège pas contre celui qui a fabriqué le lien, puisqu'il a choisi le défi._
+
+== Question B4 – L'API répond
+
+a)
+
+[cols="4,1", options="header"]
+|===
+| Requête
+| Code
+
+| sans en-tête `+Authorization+`
+| **401**
+
+| jeton valide d'une cliente, sans le rôle `+gerant+`
+| **403**
+
+| jeton valide du gérant
+| **200**
+|===
+
+b) **401** : l'API ne sait pas qui appelle — pas de jeton, ou jeton invalide. C'est l'**authentification** qui échoue. **403** : elle sait qui appelle, et refuse. C'est l'**autorisation** qui échoue.
+
+c) Non. Masquer un bouton n'empêche pas d'envoyer la requête à la main. La seule protection est le contrôle du rôle **par l'API**, à chaque requête.
+
+d) Avantage : l'API le vérifie seule, avec la clé publique, sans consulter de base ; et il expire de lui-même. Inconvénient : on ne peut pas le révoquer immédiatement — il reste valable jusqu'à son expiration.
+
+== Question B5 – Critiquer la configuration d'un client
+
+a) Non. _Boutique_ est une application JavaScript : elle ne peut pas garder de secret. Un client public est ici le seul choix honnête — à condition d'exiger PKCE.
+
+b)
+
+[cols="1,5,6,6", options="header"]
+|===
+| Ligne
+| Défaut
+| Risque
+| Correction
+
+| **3**
+| PKCE n'est pas exigé
+| un code intercepté s'échange sans rien d'autre : le client n'a ni secret ni vérificateur
+| `+Require PKCE : On+`, méthode S256
+
+| **4 et 5**
+| adresses de retour avec joker ; `+http://localhost/*+` laissé en production
+| un lien piégé fait livrer le code à une page que l'attaquant contrôle
+| une adresse **exacte**, par exemple `+https://pages-et-cie.example/retour+` ; supprimer la ligne 5
+
+| **6**
+| jeton d'accès valable un jour
+| un jeton volé, ou un accès révoqué, reste utilisable vingt-quatre heures
+| quelques minutes
+|===
+
+_Repère de barème : un point par défaut si la ligne, le risque et la correction sont donnés._
+
+c) Oui. Le joker de la ligne 4 autorise n'importe quelle page du site : si l'une d'elles laisse un attaquant récupérer l'adresse (page de redirection ouverte, contenu déposé par des utilisateurs), le code lui parvient. Et PKCE n'y change rien, puisque c'est lui qui a fabriqué le lien et choisi le défi.

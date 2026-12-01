@@ -1,0 +1,174 @@
+= Séance 4 — Exercice de préparation
+:author: Timothée Robert
+:toc: left
+:toc-title: Sommaire
+:icons: font
+:source-highlighter: highlightjs
+
+À distribuer en fin de séance 4 (30 minutes, non noté). Prépare la partie de l'évaluation globale qui portera sur cette séance : client OpenID Connect, PKCE, vérification d'un jeton, attaques et contrôles.
+
+toc::[]
+
+== EXERCICE B — PRÉPARATION (30 minutes, non noté)
+
+[NOTE]
+.Objectif
+====
+Cet exercice a la forme des évaluations de la progression. Travaillez **sans machine et sans document**. Lorsqu'une question porte sur un extrait numéroté, citez les **numéros de lignes**.
+====
+
+**Contexte.** La librairie en ligne _Pages & Cie_ confie sa connexion à un serveur Keycloak. Son site, **Boutique**, est une application JavaScript exécutée dans le navigateur des clients ; il appelle une API, **Commandes**, qui vérifie les jetons d'accès. Le rôle `+gerant+` autorise à rembourser une commande.
+
+=== Question B1 – Le parcours avec PKCE
+
+a) _Boutique_ est-il un client public ou confidentiel ? Justifier.
+
+b) Voici, dans le désordre, les étapes d'une connexion. Les remettre dans l'ordre.
+
+[source,text]
+----
+1.  Keycloak recalcule l'empreinte du vérificateur et la compare au défi.
+2.  Boutique invente un état et un vérificateur, et calcule le défi.
+3.  Keycloak renvoie le navigateur vers Boutique, avec un code et l'état.
+4.  Boutique présente le code et le vérificateur à Keycloak.
+5.  Boutique redirige le navigateur vers Keycloak, avec l'état et le défi.
+6.  Boutique vérifie que l'état reçu est celui qu'il avait émis.
+7.  Le client saisit son mot de passe sur la page de Keycloak.
+8.  Keycloak remet les jetons à Boutique.
+----
+
+c) Compléter.
+
+[cols="1,2,2", options="header"]
+|===
+| Valeur
+| Voyage-t-elle dans l'adresse ?
+| Combien de fois sert-elle ?
+
+| l'état
+|
+|
+
+| le défi
+|
+|
+
+| le vérificateur
+|
+|
+|===
+
+d) Quelle relation lie le défi au vérificateur ? Pourquoi connaître le défi ne suffit-il pas ?
+
+=== Question B2 – Corriger une vérification de jeton
+
+Un développeur a écrit la vérification des jetons de l'API _Commandes_.
+
+[source,php]
+----
+1.   public function verifier(string $jeton): array
+2.   {
+3.       [$enTete64, $contenu64, $signature64] = explode('.', $jeton);
+4.       $contenu = json_decode(Base64Url::decoder($contenu64), true);
+5.
+6.       if ($contenu['exp'] <= time()) {
+7.           throw new JetonInvalide('jeton expiré');
+8.       }
+9.
+10.      $verdict = openssl_verify($contenu64, Base64Url::decoder($signature64), $this->clePublique, OPENSSL_ALGO_SHA256);
+11.      if ($verdict === 0) {
+12.          throw new JetonInvalide('signature invalide');
+13.      }
+14.
+15.      return $contenu;
+16.  }
+----
+
+a) Avec ce code, **tous** les jetons authentiques de Keycloak sont refusés. Quelle ligne en est la cause ? La corriger.
+
+b) Relever **trois** autres défauts. Pour chacun : le numéro de ligne, ce qu'il permet, la correction.
+
+c) Les lignes 6 à 8 précèdent la vérification de la signature. Pourquoi cet ordre est-il mauvais, même si le calcul est juste ?
+
+=== Question B3 – À chaque attaque son contrôle
+
+Associer chaque attaque au contrôle qui l'arrête.
+
+[cols="6,1", options="header"]
+|===
+| Attaque
+| Contrôle (lettre)
+
+| 1. Le client modifie son jeton pour s'ajouter le rôle `+gerant+`
+|
+
+| 2. Le jeton annonce l'algorithme `+none+` et n'a pas de signature
+|
+
+| 3. Un jeton volé la veille est présenté à l'API
+|
+
+| 4. Un code d'autorisation lu dans un historique est présenté à Keycloak
+|
+
+| 5. Un lien piégé fait livrer le code à `+https://pages-et-cie.voleur.example+`
+|
+
+| 6. Un site tiers envoie la victime sur la page de retour avec un code qu'il a choisi
+|
+|===
+
+[source,text]
+----
+A.  comparer l'état reçu à celui de la session
+B.  vérifier la signature avec la clé publique
+C.  déclarer l'adresse de retour exacte dans Keycloak
+D.  comparer « exp » à l'heure courante
+E.  exiger PKCE
+F.  imposer l'algorithme RS256
+----
+
+=== Question B4 – L'API répond
+
+a) L'API _Commandes_ reçoit trois requêtes de remboursement. Indiquer le code HTTP attendu pour chacune : 200, 401 ou 403.
+
+[cols="4,1", options="header"]
+|===
+| Requête
+| Code
+
+| sans en-tête `+Authorization+`
+|
+
+| jeton valide d'une cliente, sans le rôle `+gerant+`
+|
+
+| jeton valide du gérant
+|
+|===
+
+b) Expliquer la différence entre 401 et 403.
+
+c) Le bouton « Rembourser » n'est affiché qu'aux gérants. Est-ce une protection suffisante ? Justifier.
+
+d) L'ancienne API reconnaissait ses appelants à une **clé d'API**, valable jusqu'à sa suppression. Donner un avantage et un inconvénient du jeton d'accès par rapport à cette clé.
+
+=== Question B5 – Critiquer la configuration d'un client
+
+Voici le réglage du client _Boutique_ dans Keycloak.
+
+[source,text]
+----
+1.   Client ID                : boutique
+2.   Client authentication    : Off
+3.   Require PKCE             : Off
+4.   Valid redirect URIs      : https://pages-et-cie.example/*
+5.                              http://localhost/*
+6.   Access Token Lifespan    : 1 Days
+----
+
+a) La ligne 2 est-elle un défaut ? Justifier.
+
+b) Relever **trois** défauts. Pour chacun : le numéro de ligne, le risque, la correction.
+
+c) Après correction de la ligne 3, un lien piégé visant l'adresse de la ligne 4 reste-t-il dangereux ? Pourquoi ?

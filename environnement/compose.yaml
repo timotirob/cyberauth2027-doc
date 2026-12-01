@@ -4,7 +4,8 @@
 # Deux conteneurs :
 #   - keycloak : le serveur d'identité (il connaît les comptes et les connecte) ;
 #   - grafana  : une application qui DÉLÈGUE sa connexion à Keycloak.
-# S'y ajoutent, sur demande : gitea (séance 3) et les outils python et php.
+# S'y ajoutent, sur demande : gitea (séance 3), l'application et l'API de la
+# séance 4, et les outils python et php.
 #
 # Démarrage :   docker compose up -d
 # Arrêt :       docker compose down          (les données sont conservées)
@@ -110,7 +111,76 @@ services:
       - gitea_data:/data
 
   # ---------------------------------------------------------------------------
-  # Outils de la séance 2 : exécuter le générateur TOTP sans rien installer sur
+  # Séance 4 : NOTRE application et son API, écrites en PHP. Elles ne démarrent
+  # que sur demande :
+  #
+  #   docker compose --profile seance4 up -d
+  #
+  #   http://localhost:8000   l'application (le client OpenID Connect)
+  #   http://localhost:8001   l'API, qui vérifie les jetons
+  #   http://localhost:8002   une API volontairement vulnérable (volet attaque)
+  #
+  # « php -S » est le serveur web intégré à PHP : il suffit pour un TP, jamais
+  # pour une mise en production.
+  # ---------------------------------------------------------------------------
+  appli:
+    image: php:8.5.13-cli-alpine
+    container_name: kc_appli
+    profiles: ["seance4"]
+    depends_on:
+      - keycloak
+    working_dir: /app
+    # -t public : seul le dossier public/ est servi ; src/ reste hors d'atteinte
+    # du navigateur.
+    command: php -S 0.0.0.0:8000 -t public
+    environment:
+      # Même adresse de Keycloak que partout ailleurs (voir l'alias plus haut).
+      OIDC_EMETTEUR: http://keycloak.localhost:8080/realms/sio2
+      OIDC_CLIENT: parc
+      OIDC_RETOUR: http://localhost:8000/retour.php
+      APPLI_ACCUEIL: http://localhost:8000/
+      # L'application appelle l'API de conteneur à conteneur, par son nom de service.
+      API_ADRESSE: http://api:8000
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../seance-4-app-oidc/app-php:/app
+
+  api:
+    image: php:8.5.13-cli-alpine
+    container_name: kc_api
+    profiles: ["seance4"]
+    depends_on:
+      - keycloak
+    working_dir: /app
+    # Toutes les adresses passent par public/index.php, qui fait le routage.
+    command: php -S 0.0.0.0:8000 public/index.php
+    environment:
+      OIDC_EMETTEUR: http://keycloak.localhost:8080/realms/sio2
+      OIDC_CLIENT: parc
+    ports:
+      - "8001:8000"
+    volumes:
+      - ../seance-4-app-oidc/api:/app
+
+  # CIBLE DU VOLET ATTAQUE : mêmes routes que l'API, vérification défaillante.
+  api-naive:
+    image: php:8.5.13-cli-alpine
+    container_name: kc_api_naive
+    profiles: ["seance4"]
+    depends_on:
+      - keycloak
+    command: php -S 0.0.0.0:8000 /demos-vulnerables/api-naive.php
+    environment:
+      OIDC_EMETTEUR: http://keycloak.localhost:8080/realms/sio2
+    ports:
+      - "8002:8000"
+    volumes:
+      - ../seance-4-app-oidc/api:/app:ro
+      - ../seance-4-app-oidc/demos-vulnerables:/demos-vulnerables:ro
+
+  # ---------------------------------------------------------------------------
+  # Outils : exécuter le générateur TOTP de la séance 2 sans rien installer sur
   # le poste. Le profil « outils » fait que « docker compose up -d » ne les
   # démarre pas ; on les lance à la demande :
   #
@@ -130,6 +200,16 @@ services:
     working_dir: /totp
     volumes:
       - ../seance-2-auth-forte/totp/php:/totp
+
+  # Outil du volet attaque de la séance 4 (fabrication de jetons modifiés) :
+  #
+  #   docker compose run --rm attaques php forger-jeton.php "$JETON" --role administrateur
+  attaques:
+    image: php:8.5.13-cli-alpine
+    profiles: ["outils"]
+    working_dir: /attaques
+    volumes:
+      - ../seance-4-app-oidc/attaques:/attaques:ro
 
 volumes:
   keycloak_data:

@@ -1,0 +1,343 @@
+= Séance 4 — Sécuriser sa propre application — Corrigé
+:author: Timothée Robert
+:toc: left
+:toc-title: Sommaire
+:icons: font
+:source-highlighter: highlightjs
+
+Corrigé du sujet de la séance 4, avec les repères pour l'animation. Les deux classes complètes sont dans `+seance-4-app-oidc/corrige/+`.
+
+toc::[]
+
+== Ce qui a été rejoué, et ce qui ne l'a pas été
+
+Tout le sujet a été rejoué sur un environnement neuf (`+depart-seance-4+`) : création du client `+parc+` par l'assistant de la console, parcours complet dans Chrome avec bob puis avec alice et son second facteur, les six attaques, les deux jeux de tests et `+verifier-seance-4.sh+` (15 lignes `+[OK]+` avec le corrigé, des échecs lisibles sur le squelette).
+
+**Une réserve.** Les commandes ont été lancées depuis un terminal sans fenêtre. Leur comportement dans la fenêtre Git Bash de la salle n'a pas été observé ; c'est pourquoi les deux commandes qui capturent un jeton forgé portent l'option `+-T+`, qui évite qu'un retour chariot ne s'y glisse. À rejouer une fois sur un poste de la salle.
+
+Pour installer le corrigé, depuis le dossier du TP :
+
+[source,bash]
+----
+cp -r seance-4-app-oidc/corrige/. seance-4-app-oidc/
+----
+
+Pour revenir au squelette :
+
+[source,bash]
+----
+git checkout seance-4-app-oidc/app-php/src/ClientOidc.php seance-4-app-oidc/api/src/VerificateurJeton.php
+----
+
+== Partie 1 — Déclarer l'application, lire son code
+
+**Q1.** Toute application dont le code est **remis à l'utilisateur** : une application JavaScript exécutée dans le navigateur, une application mobile, un logiciel installé sur un poste. Quiconque possède le programme peut y lire le secret. Sans secret, l'**échange du code contre les jetons** n'est plus protégé : celui qui met la main sur un code pourrait l'échanger lui-même.
+
+**Q2.** L'**état** (`+oidc_etat+`) et le **vérificateur PKCE** (`+oidc_verificateur+`). L'état part tel quel, dans le paramètre `+state+`. Le vérificateur ne part pas : seule son empreinte SHA-256, le **défi**, figure dans l'adresse (`+code_challenge+`).
+
+**Q3.** Ce sont des valeurs **à usage unique**. En les retirant d'abord, on garantit qu'une même réponse ne peut pas être présentée deux fois, y compris quand un contrôle échoue en cours de route.
+
+== Partie 2 — Écrire le client OpenID Connect
+
+=== Les quatre méthodes
+
+[source,php]
+----
+public function defiPkce(string $verificateur): string
+{
+    return Base64Url::encoder(hash('sha256', $verificateur, true));
+}
+
+public function adresseAutorisation(string $etat, string $defi): string
+{
+    $parametres = [
+        'client_id' => $this->idClient,
+        'response_type' => 'code',
+        'scope' => 'openid',
+        'redirect_uri' => $this->adresseRetour,
+        'state' => $etat,
+        'code_challenge' => $defi,
+        'code_challenge_method' => 'S256',
+    ];
+
+    return $this->emetteur . '/protocol/openid-connect/auth?' . http_build_query($parametres);
+}
+
+public function etatValide(?string $recu, ?string $attendu): bool
+{
+    return ($recu === null || $attendu === null) ? false : hash_equals($attendu, $recu);
+}
+
+public function echangerCode(string $code, string $verificateur): array
+{
+    $reponse = $this->poster($this->emetteur . '/protocol/openid-connect/token', [
+        'grant_type' => 'authorization_code',
+        'code' => $code,
+        'redirect_uri' => $this->adresseRetour,
+        'client_id' => $this->idClient,
+        'code_verifier' => $verificateur,
+    ]);
+
+    if (isset($reponse['error'])) {
+        throw new RuntimeException('Keycloak a refusé le code : ' . ($reponse['error_description'] ?? $reponse['error']));
+    }
+    if (!isset($reponse['access_token'], $reponse['id_token'])) {
+        throw new RuntimeException('Réponse de Keycloak incomplète : jetons absents.');
+    }
+
+    return $reponse;
+}
+----
+
+_Erreurs attendues._ Oublier le `+true+` de `+hash()+` : le test de la RFC échoue. Comparer avec `+===+` au lieu de `+hash_equals()+` dans `+etatValide()+` : les tests passent tous, il faut donc le relever à la lecture du code. Concaténer l'adresse à la main : le test « l'adresse de retour y est encodée » échoue.
+
+**Q4.** `+true+`, pour obtenir les 32 octets **bruts** de l'empreinte et non leur écriture en 64 caractères hexadécimaux. C'est le piège du `+hash_hmac()+` du générateur TOTP (séance 2).
+
+**Q5.** SHA-256 est une fonction **à sens unique** : on ne remonte pas de l'empreinte à la valeur. Et le vérificateur fait 32 octets aléatoires : il est hors de portée d'une recherche par essais.
+
+**Q6.** Nouveaux : `+code_challenge+` et `+code_challenge_method+`. (`+state+` existait déjà en séance 1, mais c'était une valeur fixe, `+etat-de-test+` ; il est maintenant aléatoire.) `+http_build_query()+` **encode** chaque valeur : l'adresse de retour contient des `+:+` et des `+/+`, et une valeur contenant un `+&+` ajouterait sinon un paramètre de son choix. C'est le même réflexe que la requête préparée en SQL : on ne mélange pas données et structure.
+
+**Q7.** `+===+` s'arrête au premier caractère différent : la durée de la comparaison renseigne, en théorie, sur le nombre de caractères justes. `+hash_equals()+` prend toujours le même temps. Ici, l'état ne sert qu'une fois, le risque est mince ; mais comparer un secret avec `+hash_equals()+` est une habitude à prendre.
+
+**Q8.** Par `+code_verifier+`. Le secret du client est **permanent**, le même pour toutes les connexions, rangé dans une configuration. Le vérificateur est **inventé à chaque connexion**, vit quelques minutes dans une session, et ne sert qu'une fois : le voler ne donne rien pour la connexion suivante.
+
+**Q9.** `+state+` et `+code_challenge+` sont deux chaînes de 43 caractères ; `+code_challenge_method=S256+`. Le vérificateur n'y figure pas : il est dans la **session PHP**, côté serveur. Le navigateur ne détient que le cookie de session.
+
+**Q10.** Pour bob : `+offline_access+`, `+uma_authorization+`, `+editeur+`, `+default-roles-sio2+` ; le jeton expire dans 300 secondes au plus. Lire sans vérifier est acceptable parce que ce jeton vient d'arriver **directement de Keycloak**, par l'appel de serveur à serveur, et que l'application ne s'en sert que pour **afficher**. La condition : ne jamais **décider** d'un droit sur cette base. C'est l'API qui vérifie.
+
+**Q11.** La **fixation de session** : un attaquant qui aurait fait adopter à la victime un identifiant de session connu de lui se retrouverait connecté à sa place. En changeant d'identifiant au moment de la connexion, l'ancien ne vaut plus rien.
+
+**Q12.** Oui, le mot de passe est redemandé. `+deconnexion.php+` ferme la session de l'**application** (`+session_destroy()+`), puis celle de **Keycloak** (redirection vers son adresse de déconnexion, avec le jeton d'identité en preuve). S'il ne fermait que la première, un clic sur **Se connecter** suffirait à rentrer sans mot de passe : c'est ce que faisait Gitea en séance 3.
+
+== Partie 3 — L'API vérifie le jeton
+
+=== La méthode `+verifier()+`
+
+[source,php]
+----
+public function verifier(string $jeton, ?int $maintenant = null): array
+{
+    $maintenant = ($maintenant === null) ? time() : $maintenant;
+
+    $parties = explode('.', $jeton);
+    if (count($parties) !== 3) {
+        throw new JetonInvalide('jeton mal formé');
+    }
+    [$enTete64, $contenu64, $signature64] = $parties;
+
+    $enTete = json_decode(Base64Url::decoder($enTete64), true);
+    if (!is_array($enTete) || ($enTete['alg'] ?? '') !== 'RS256') {
+        throw new JetonInvalide('algorithme de signature refusé');
+    }
+
+    $signature = Base64Url::decoder($signature64);
+    $verdict = openssl_verify($enTete64 . '.' . $contenu64, $signature, $this->clePublique, OPENSSL_ALGO_SHA256);
+    if ($verdict !== 1) {
+        throw new JetonInvalide('signature invalide');
+    }
+
+    $contenu = json_decode(Base64Url::decoder($contenu64), true);
+    if (!is_array($contenu)) {
+        throw new JetonInvalide('contenu illisible');
+    }
+    if (($contenu['exp'] ?? 0) <= $maintenant) {
+        throw new JetonInvalide('jeton expiré');
+    }
+    if (($contenu['iss'] ?? '') !== $this->emetteur) {
+        throw new JetonInvalide('émetteur inattendu');
+    }
+    if (($contenu['azp'] ?? '') !== $this->client) {
+        throw new JetonInvalide('jeton émis pour une autre application');
+    }
+
+    return $contenu;
+}
+
+public function aLeRole(array $contenu, string $role): bool
+{
+    return in_array($role, $contenu['realm_access']['roles'] ?? [], true);
+}
+----
+
+_Erreurs attendues._ Signer ou vérifier le seul contenu, et non `+en-tête.contenu+` : le jeton valide est refusé. Écrire `+$contenu['exp'] < $maintenant+` : le test « expirant à l'instant même » échoue.
+
+**Q13.** Aucun problème : la clé publique ne sert qu'à **vérifier**. Pour fabriquer un jeton accepté, il faudrait la clé **privée** de Keycloak, qui ne quitte jamais le serveur.
+
+**Q14.** Tant que la signature n'est pas vérifiée, le contenu est ce que l'expéditeur a bien voulu écrire. Une date d'expiration lue dans un jeton non vérifié a été **choisie par l'attaquant** : elle ne prouve rien.
+
+**Q15.** Il laisse passer `+-1+`, le cas d'erreur (clé illisible, signature mal formée). La condition correcte est `+if ($verdict !== 1)+` : on n'accepte que ce qui est **prouvé juste**, on ne se contente pas de refuser ce qui est prouvé faux. Même logique que le défaut sûr des rôles.
+
+**Q16.** La liste : **200**. Le redémarrage : **403**, « rôle administrateur requis ». **401** : l'API ne sait pas **qui** appelle (pas de jeton, ou jeton invalide) — c'est un échec d'**authentification**. **403** : elle sait qui appelle, et **refuse** — c'est un refus d'**autorisation**.
+
+**Q17.** Ce n'est pas une faille, **parce que** l'API contrôle le rôle (`+aLeRole()+`). Masquer le bouton serait une commodité pour l'utilisateur, jamais une protection : une commande `+curl+` se passe de bouton. La partie 4 le montre.
+
+**Q18.** On lit `+REFUS redemarrage serveur 2 demande par bob+` et `+redemarrage serveur srv-web-01 demande par alice+`, horodatés. L'API consigne **qui**, **quoi**, **quand**. Elle ne consigne **jamais le jeton** : tant qu'il n'a pas expiré, c'est un secret, et un journal est lu par bien plus de monde que l'utilisateur.
+
+**Q19.**
+
+[cols="3,4,6", options="header"]
+|===
+|
+| Clé d'API
+| Jeton d'accès
+
+| Durée de vie
+| longue : jusqu'à ce qu'on la révoque
+| courte : cinq minutes
+
+| Ce que l'API doit consulter pour la vérifier
+| la **base** : l'empreinte de la clé, à chaque requête
+| **rien** d'autre que la clé publique : la vérification est locale
+
+| Ce qu'elle apprend sur l'appelant
+| à quel compte la clé appartient
+| son identité, ses rôles, l'émetteur, l'expiration
+
+| Comment la révoquer
+| tout de suite : on efface la clé en base
+| pas tout de suite : on attend l'expiration, et on ferme la session pour empêcher le renouvellement
+|===
+
+_À faire formuler :_ le jeton échange la **révocation immédiate** contre l'**absence d'appel à la base**. C'est le compromis de la séance 3.
+
+== Partie 4 — Attaquer
+
+=== Le rapport d'attaque attendu
+
+[cols="2,4,6,2", options="header"]
+|===
+| Attaque
+| Faille visée
+| Preuve
+| Correctif
+
+| 1. rôle ajouté
+| une API qui ne vérifierait pas la signature
+| les deux API répondent 401
+| contrôle 3 : la signature
+
+| 2. jeton sans signature
+| une API qui laisse le jeton choisir son algorithme
+| l'API naïve répond 200 : bob redémarre un serveur
+| contrôle 2 : imposer `+RS256+`
+
+| 3. état absent
+| une application qui accepterait un retour non sollicité
+| « État invalide »
+| `+etatValide()+`
+
+| 4. code intercepté
+| un code utilisable par celui qui le lit
+| `+PKCE code verifier not specified+`
+| PKCE
+
+| 5. adresse de retour permissive
+| une adresse de retour déclarée avec un joker
+| le code de bob arrive sur `+localhost:9999/voleur+`, et l'attaquant obtient ses jetons
+| adresse de retour **exacte**
+
+| 6. jeton expiré
+| une API qui ne regarde pas `+exp+`
+| l'API naïve répond 200 après plus de cinq minutes
+| contrôle 4 : l'expiration
+|===
+
+**Q20.** Les deux refusent : la vôtre répond `+signature invalide+`, l'API naïve `+jeton refusé+`. L'outil n'a eu besoin d'**aucun secret** pour lire et réécrire le jeton. Ce qu'il n'a pas pu refaire : la **signature**, qui correspond toujours à l'ancien contenu.
+
+**Q21.** L'API naïve répond `+200+`, « Redémarrage de srv-bdd-01 demandé par bob » : bob, simple éditeur, vient d'agir en administrateur.
+
+[cols="1,4,6,3", options="header"]
+|===
+| Ligne
+| Défaut
+| Ce qu'il permet
+| Correction
+
+| **11**
+| la signature n'est vérifiée **que si** le jeton annonce `+RS256+`
+| un jeton qui annonce `+none+` (ou n'importe quoi d'autre) n'est pas vérifié du tout
+| refuser tout jeton dont `+alg+` n'est pas `+RS256+`
+
+| **14**
+| seul le verdict `+0+` est refusé
+| le verdict `+-1+` (erreur) est accepté
+| `+if ($verdict !== 1)+`
+
+| **19**
+| le contenu est renvoyé sans autre contrôle
+| un jeton expiré, d'un autre realm ou d'une autre application est accepté
+| vérifier `+exp+`, `+iss+`, `+azp+`
+|===
+
+_Également recevables :_ ligne 9, le contenu est décodé avant toute vérification ; ligne 11, `+$enTete['alg']+` est lu sans s'assurer que l'en-tête est bien un tableau.
+
+**Q22.** L'application répond « État invalide : cette réponse ne correspond à aucune demande de connexion faite depuis ce navigateur ». Sans ce contrôle, la victime se retrouverait connectée **sous le compte de l'attaquant**, sans s'en apercevoir. Tout ce qu'elle y saisirait — documents, coordonnées, moyen de paiement — atterrirait dans un compte que l'attaquant consulte à loisir.
+
+**Q23.** `+{"error":"invalid_grant","error_description":"PKCE code verifier not specified"}+`. Il a manqué au voleur le **vérificateur**. Lors d'une connexion normale, il est dans la **session** de l'application, côté serveur : il ne passe jamais par le navigateur ni par l'adresse. Avec un mauvais vérificateur, Keycloak répond `+PKCE verification failed: Code mismatch+`.
+
+**Q24.** Le code est livré à l'adresse **choisie par l'attaquant** (`+http://localhost:9999/voleur?…&code=…+`). La commande `+curl+` lui rend alors les **jetons de bob**. PKCE n'a rien empêché parce que c'est l'attaquant qui a **fabriqué le lien** : le défi est le sien, il en connaît le vérificateur. PKCE protège contre celui qui **intercepte** un code, pas contre celui qui a **monté la demande**. Seule l'adresse de retour exacte arrête cette attaque : une fois corrigée, Keycloak répond « We are sorry… Invalid parameter: redirect_uri », avant même de demander le mot de passe.
+
+_C'est la question la plus fine de la séance._ Elle montre qu'une protection ne dispense pas des autres.
+
+**Attaque 6.** Votre API : `+401+`, `+jeton expiré+`. L'API naïve : `+200+`. Il lui manque la comparaison de `+exp+` à l'heure courante.
+
+**Pour aller plus loin.** Le jeton obtenu par le client `+labo+` est refusé par votre API (`+jeton émis pour une autre application+`, contrôle 6) et accepté par l'API naïve.
+
+=== Une question à poser en synthèse
+
+L'API répond « signature invalide », « jeton expiré », « algorithme refusé » : c'est commode pour le TP, et c'est exactement ce que la séance 2 déconseillait. Un message précis guide l'attaquant vers le contrôle à contourner. Une API réelle répond un `+401+` neutre et garde le détail pour son journal — ce que fait déjà `+api/public/index.php+` pour les erreurs imprévues.
+
+== Limites assumées de ce code
+
+À dire aux étudiants qui iraient plus loin :
+
+* l'application **ne renouvelle pas** son jeton : passé cinq minutes, la page Serveurs propose de se reconnecter (sans mot de passe, la session Keycloak étant ouverte) ;
+* l'application ne vérifie pas la signature du jeton d'identité : il lui arrive par l'appel direct, mais en HTTP ; en production, HTTPS s'impose et la vérification aussi ;
+* l'API lit `+azp+` ; la pratique générale est de contrôler l'audience (`+aud+`), ce qui demande un réglage de plus dans Keycloak ;
+* l'API redemande la clé publique à chaque requête et ne gère pas le changement de clé (`+kid+`, séance 1).
+
+== Repères pour l'animation
+
+[cols="2,1,6", options="header"]
+|===
+| Moment
+| Durée
+| Point d'attention
+
+| Évaluation sur la séance 3
+| 30 min
+|
+
+| Partie 1
+| 20 min
+| Faire constater le message « À écrire » avant d'écrire quoi que ce soit.
+
+| Partie 2
+| 50 min
+| Une méthode, un test : ne pas laisser écrire les quatre d'un coup.
+
+| Partie 3
+| 45 min
+| L'ordre des contrôles (Q14) mérite une mise en commun.
+
+| Partie 4
+| 45 min
+| Faire noter l'heure de copie du jeton ; l'attaque 6 en dépend. Faire remettre l'adresse de retour exacte après l'attaque 5.
+
+| Bilan
+| 10 min
+|
+
+| Exercice de préparation
+| 30 min
+|
+|===
+
+Pièges rencontrés pendant la mise au point :
+
+* **`+curl+` et les noms en `+.localhost+`.** Dans un conteneur, l'extension `+curl+` de PHP résout d'office tout nom en `+.localhost+` vers la machine locale, sans interroger le DNS de Docker : elle ne trouve pas Keycloak. L'application emploie donc les flux HTTP de PHP (classe `+Http+`). Un étudiant qui « améliorerait » le code avec `+curl_init()+` retrouverait l'erreur `+Failed to connect to keycloak.localhost+`.
+* **Git Bash et les chemins.** Un chemin absolu passé à `+docker compose run+` est réécrit par Git Bash. Les commandes du sujet n'emploient que des chemins relatifs ; l'outil d'attaque a pour cela son propre service, `+attaques+`.
+* **Un fichier enregistré peut mettre une seconde** à atteindre le conteneur : recharger la page une seconde fois avant de conclure à une erreur.
+* **alice et son second facteur.** Repartie de `+depart-seance-4+`, alice doit enrôler de nouveau un téléphone. Le générateur TOTP de la séance 2 fait l'affaire.
+* **Le code ne vit qu'une minute** (attaques 4 et 5) : faire préparer la commande `+curl+` avant de coller le lien.
+* **Ports 8000 à 8002.** S'ils sont pris, `+docker compose --profile seance4 up+` échoue ; `+outils/verifier-poste.sh+` le signale.

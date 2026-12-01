@@ -1,0 +1,161 @@
+= Séance 4 — Exercice d'évaluation — Corrigé
+:author: Timothée Robert
+:toc: left
+:toc-title: Sommaire
+:icons: font
+:source-highlighter: highlightjs
+
+Corrigé de l'évaluation de la séance 4 (barème sur 20 points, porte sur la séance 3).
+
+toc::[]
+
+== Question A1 – Fédération d'identité (4 points)
+
+**a) — 1,5 pt.**
+
+[cols="1,1,2", options="header"]
+|===
+| Échange
+| Client
+| Fournisseur d'identité
+
+| Plans ↔ Keycloak
+| Plans
+| Keycloak
+
+| Keycloak ↔ GitLab
+| **Keycloak**
+| GitLab
+|===
+
+_0,75 par ligne. L'erreur à sanctionner : écrire que GitLab est « le client » parce qu'on s'y connecte. Keycloak tient les deux rôles à la fois._
+
+**b) — 1 pt.** Sa fiche ne contient **aucun mot de passe** : elle porte un **lien d'identité** vers son compte GitLab (0,5). C'est **GitLab** qui vérifie son mot de passe ; Keycloak ne le voit jamais (0,5).
+
+**c) — 1,5 pt.** Non (0,5). Le second facteur est demandé par le **formulaire** de Keycloak ; celle qui arrive par GitLab ne passe pas par ce formulaire. La force de son authentification dépend désormais de ce que GitLab exige (0,5). Une parade parmi : exiger un second facteur côté Keycloak **après** la connexion externe ; ne pas donner de rôle sensible à un compte fédéré ; imposer le second facteur côté GitLab (0,5).
+
+== Question A2 – Lire et corriger une règle de rôles (5 points)
+
+**a) — 1,5 pt, 0,5 par ligne.**
+
+[cols="1,2,1", options="header"]
+|===
+| Jeton
+| `+realm_access.roles+`
+| Rôle renvoyé
+
+| 1
+| `+["dessinateur"]+`
+| `+Gestionnaire+`
+
+| 2
+| `+["associe", "dessinateur"]+`
+| `+Gestionnaire+`
+
+| 3
+| `+["default-roles-atelier"]+`
+| `+Lecteur+`
+|===
+
+**b) — 2 pts, un point par défaut.**
+
+[cols="1,5,6,4", options="header"]
+|===
+| Ligne
+| Défaut
+| Conséquence
+| Correction
+
+| **6**
+| un `+dessinateur+` reçoit `+'Gestionnaire'+`
+| tout dessinateur obtient tous les droits (jeton 1) : élévation de privilèges
+| `+in_array('dessinateur', $roles) ? 'Dessinateur' : 'Lecteur'+`
+
+| **3**
+| aucune valeur de repli si le jeton ne contient pas `+realm_access+`
+| la fonction s'arrête sur une erreur au lieu de renvoyer le rôle le plus faible
+| `+$roles = $jeton['realm_access']['roles'] ?? [];+`
+|===
+
+_Un point par défaut si la ligne **et** la correction sont justes ; 0,5 si le défaut est décrit sans numéro de ligne ou sans correction._
+
+_Pour le professeur : vérifié en PHP 8.5. Avec un jeton sans `+realm_access+`, la ligne 3 émet deux avertissements, puis `+in_array()+` lève une `+TypeError+`._
+
+**c) — 0,5 pt.** C'est le **défaut sûr** : un utilisateur sans rôle reconnu, un cas imprévu ou une erreur doivent donner le **moins** de droits possible.
+
+**d) — 1 pt.** Non (0,5). _Plans_ a lu les rôles dans le jeton reçu à la connexion. L'indépendant garde ses droits jusqu'à sa prochaine connexion — ou jusqu'à ce que l'application obtienne un nouveau jeton, si elle le renouvelle (0,5).
+
+== Question A3 – Sessions et déconnexion (4 points)
+
+**a) — 1,5 pt.** Non : en se connectant à _Plans_, Lina a ouvert une session **chez Keycloak**, qui la reconnaît quand _Devis_ la redirige (0,5). Il existe **trois** sessions (0,5) : chez Keycloak, chez _Plans_, chez _Devis_ (0,5).
+
+**b) — 1,5 pt, 0,5 par ligne.**
+
+[cols="1,1", options="header"]
+|===
+| Session de Lina…
+| Ouverte ou fermée ?
+
+| … chez Plans
+| fermée
+
+| … chez Keycloak
+| **ouverte**
+
+| … chez Devis
+| **ouverte**
+|===
+
+**c) — 1 pt.** Le stagiaire clique sur « Connexion » dans _Plans_ : la session de Lina chez Keycloak est toujours ouverte, il entre **sans mot de passe**, sous son nom ; _Devis_ est même resté ouvert (0,5). Il faudrait que la déconnexion de _Plans_ **passe par Keycloak**, pour y fermer aussi la session (0,5).
+
+_À faire remarquer : même alors, la session de Devis resterait ouverte tant que Devis n'est pas prévenu._
+
+== Question A4 – Exploiter un journal d'évènements (4 points)
+
+**a) — 1 pt.** Très probablement non : dix-huit minutes après la ligne 1, depuis le même poste, c'est la session ouverte chez Keycloak qui a servi (connexion unique). Keycloak enregistre un `+LOGIN+` même dans ce cas.
+
+_0,5 pour « non », 0,5 pour la justification par la session Keycloak._
+
+**b) — 1 pt.** La ligne 1 vient du **navigateur** de l'utilisateur. La ligne 2 vient du **serveur de l'application** _Plans_, qui échange directement le code contre les jetons, sans passer par le navigateur.
+
+**c) — 1 pt.** Deux échecs puis une réussite, en moins de trente secondes, depuis une adresse **extérieure** au cabinet (0,5). Soit l.petit travaille à distance et s'est trompé deux fois ; soit quelqu'un a **deviné** son mot de passe au troisième essai. Le verrouillage ne s'est pas déclenché : le seuil est de 3 échecs, il n'y en a eu que 2 (0,5).
+
+_Le journal ne tranche pas : il donne des faits, et une raison d'interroger l.petit._
+
+**d) — 1 pt.** Jamais de **secret** : ni mot de passe (même erroné), ni jeton (0,5). Conservation limitée : les adresses IP et les heures de connexion sont des **données personnelles** ; le RGPD impose une durée limitée et justifiée (0,5).
+
+== Question A5 – Couper un accès (3 points)
+
+**a) — 1 pt.** Le dernier jeton expire à 16 h 44 + 10 min = **16 h 54**. _Plans_ demande alors un nouveau jeton ; Keycloak refuse, les sessions étant fermées depuis 16 h 50.
+
+_0,5 pour l'heure, 0,5 pour l'explication._
+
+**b) — 1 pt.** _Devis_ ne revient jamais interroger Keycloak : sa session, ouverte à 8 h 30, dure 12 heures, soit jusqu'à **20 h 30**.
+
+**c) — 1 pt.** Avantage : une révocation effective en une minute au plus (0,5). Inconvénient : chaque application interroge Keycloak toutes les minutes pour chaque utilisateur — plus de charge, et une indisponibilité de Keycloak déconnecte tout le monde presque aussitôt (0,5).
+
+== Grille des erreurs fréquentes
+
+[cols="3,6", options="header"]
+|===
+| Erreur observée
+| Remédiation
+
+| « GitLab est le client »
+| Faire redessiner la chaîne application → Keycloak → GitLab, en écrivant sous chaque flèche qui demande à qui.
+
+| « Le second facteur protège toujours »
+| Rappeler le constat du TP : le compte venu de GitHub, promu administrateur, n'a rien eu à fournir.
+
+| Rôle renvoyé donné sans dérouler le ternaire
+| Faire écrire, pour chaque jeton, la valeur de chaque `+in_array()+` avant de conclure.
+
+| Une seule session comptée
+| Revenir au tableau de la séance 3 : une session chez Keycloak, une dans chaque application.
+
+| « Le compte est verrouillé » à la ligne 7
+| Faire compter les échecs : 2, pour un seuil de 3.
+
+| Heure de fin calculée à partir de la révocation
+| L'application ne s'aperçoit de rien avant l'expiration de **son** jeton : partir de l'heure d'émission.
+|===
