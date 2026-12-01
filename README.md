@@ -36,14 +36,16 @@ commentaires de `environnement/compose.yaml`).
 |---|---|
 | `outils/verifier-poste.sh` | Avant de commencer : Docker, emplacement, ports, images |
 | `outils/verifier-seance-1.sh` | Fin de séance 1 : la connexion via Keycloak aboutit |
-| `outils/charger-realm.sh <nom>` | Repartir d'un point de départ de séance (efface l'existant) |
+| `outils/decoder-jwt.sh` | Afficher l'en-tête et le contenu d'un jeton JWT |
+| `outils/charger-depart.sh <nom>` | Repartir du point de départ d'une séance (efface l'existant) |
 | `outils/nettoyer-export.py` | Professeur : rendre un export de realm versionnable |
 
 ## Points de départ de séance
 
-`environnement/realms/depart-seance-N.json` est l'état **corrigé** de la séance
-N-1. Un étudiant qui n'a pas terminé, ou dont le poste a changé, le charge avec
-`charger-realm.sh` et repart propre. Ces fichiers ne contiennent aucun secret :
+`depart-seance-N` désigne l'état **corrigé** de la séance N-1 : un realm
+(`environnement/realms/`) et une configuration de Grafana (`environnement/grafana/`).
+`depart-seance-1` est un Keycloak vide. Un étudiant qui n'a pas terminé, ou dont le poste a changé, le charge avec
+`charger-depart.sh` et repart propre. Ces fichiers ne contiennent aucun secret :
 mots de passe et secret du client viennent de `.env` au moment de l'import.
 
 ## Versions

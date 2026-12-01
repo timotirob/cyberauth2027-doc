@@ -3,3 +3,6 @@
 
 # Realm copié ici par outils/charger-realm.sh : une copie, pas une source
 environnement/realms/import/*.json
+
+# Jetons obtenus pendant le TP : des titres au porteur, à ne jamais versionner
+jetons.json

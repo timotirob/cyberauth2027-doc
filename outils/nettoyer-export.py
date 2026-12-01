@@ -17,7 +17,7 @@ import json
 import sys
 
 # Secret de chaque client confidentiel -> variable d'environnement qui le porte.
-SECRETS_CLIENTS = {"grafana": "GRAFANA_CLIENT_SECRET"}
+SECRETS_CLIENTS = {"grafana": "GRAFANA_CLIENT_SECRET", "labo": "LABO_CLIENT_SECRET"}
 
 
 def nettoyer(realm: dict) -> dict:

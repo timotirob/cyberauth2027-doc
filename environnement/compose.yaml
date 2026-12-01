@@ -36,6 +36,7 @@ services:
       KC_HOSTNAME: http://keycloak.localhost:8080
       # Valeurs injectées dans un realm importé (${...} dans le fichier JSON).
       GRAFANA_CLIENT_SECRET: ${GRAFANA_CLIENT_SECRET}
+      LABO_CLIENT_SECRET: ${LABO_CLIENT_SECRET}
       MDP_ALICE: ${MDP_ALICE}
       MDP_BOB: ${MDP_BOB}
     ports:
