@@ -49,7 +49,7 @@ for port in 8080 3000; do
 done
 
 echo "== Images (téléchargement si nécessaire) =="
-for image in $(cd "$ENV_DIR" && docker compose config --images 2>/dev/null); do
+for image in $(cd "$ENV_DIR" && docker compose --profile outils config --images 2>/dev/null); do
     if docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null 2>&1; then
         ok "$image"
     else

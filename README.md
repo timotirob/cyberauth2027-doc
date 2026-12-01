@@ -18,7 +18,7 @@ Le dossier du TP doit être sur le **Bureau local**, pas sur le disque réseau `
 ```bash
 cp environnement/.env.example environnement/.env   # puis remplissez .env
 bash outils/verifier-poste.sh                      # Docker, ports, images
-cd environnement && docker compose up -d
+bash outils/charger-depart.sh depart-seance-1      # état de départ + démarrage
 ```
 
 | Adresse | Service |
@@ -36,9 +36,20 @@ commentaires de `environnement/compose.yaml`).
 |---|---|
 | `outils/verifier-poste.sh` | Avant de commencer : Docker, emplacement, ports, images |
 | `outils/verifier-seance-1.sh` | Fin de séance 1 : la connexion via Keycloak aboutit |
+| `outils/verifier-seance-2.sh` | Fin de séance 2 : réglages du realm, second facteur, générateur TOTP |
 | `outils/decoder-jwt.sh` | Afficher l'en-tête et le contenu d'un jeton JWT |
 | `outils/charger-depart.sh <nom>` | Repartir du point de départ d'une séance (efface l'existant) |
 | `outils/nettoyer-export.py` | Professeur : rendre un export de realm versionnable |
+
+## Exécuter du Python ou du PHP sans rien installer
+
+Le générateur TOTP de la séance 2 s'exécute dans un conteneur, depuis le dossier
+`environnement` :
+
+```bash
+docker compose run --rm python python totp.py --test
+docker compose run --rm php php totp.php --test
+```
 
 ## Points de départ de séance
 
@@ -50,5 +61,6 @@ mots de passe et secret du client viennent de `.env` au moment de l'import.
 
 ## Versions
 
-Keycloak 26.8.2 (`quay.io/keycloak/keycloak`), Grafana 13.3.2 — épinglées dans
-`environnement/compose.yaml`, vérifiées le 1er décembre 2026.
+Keycloak 26.8.2 (`quay.io/keycloak/keycloak`), Grafana 13.3.2, Python 3.15.2 et
+PHP 8.5.13 — épinglées dans `environnement/compose.yaml`, vérifiées le
+1er décembre 2026.

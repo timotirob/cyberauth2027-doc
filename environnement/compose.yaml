@@ -71,6 +71,28 @@ services:
       - ./grafana/grafana.ini:/etc/grafana/grafana.ini:ro
       - grafana_data:/var/lib/grafana
 
+  # ---------------------------------------------------------------------------
+  # Outils de la séance 2 : exécuter le générateur TOTP sans rien installer sur
+  # le poste. Le profil « outils » fait que « docker compose up -d » ne les
+  # démarre pas ; on les lance à la demande :
+  #
+  #   docker compose run --rm python python totp.py --test
+  #   docker compose run --rm php php totp.php --test
+  # ---------------------------------------------------------------------------
+  python:
+    image: python:3.15.2-alpine
+    profiles: ["outils"]
+    working_dir: /totp
+    volumes:
+      - ../seance-2-auth-forte/totp/python:/totp
+
+  php:
+    image: php:8.5.13-cli-alpine
+    profiles: ["outils"]
+    working_dir: /totp
+    volumes:
+      - ../seance-2-auth-forte/totp/php:/totp
+
 volumes:
   keycloak_data:
   grafana_data:

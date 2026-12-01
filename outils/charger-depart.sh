@@ -2,11 +2,12 @@
 # =============================================================================
 # Repartir d'un « point de départ de séance »
 # =============================================================================
-# Remet l'environnement à neuf, puis charge l'état de départ d'une séance : le
-# realm Keycloak et la configuration de Grafana. À utiliser si vous n'avez pas
-# terminé la séance précédente, ou si votre poste a changé.
+# Met l'environnement dans l'état de départ d'une séance : le realm Keycloak et la
+# configuration de Grafana, puis démarre la pile. C'est la commande de mise en
+# place, la toute première fois comme pour repartir d'une séance non terminée.
 #
-#   bash outils/charger-depart.sh depart-seance-2
+#   bash outils/charger-depart.sh depart-seance-1      première mise en place
+#   bash outils/charger-depart.sh depart-seance-2      repartir de la séance 2
 #
 # ATTENTION : tout ce que vous avez configuré dans Keycloak et Grafana est effacé,
 # et environnement/grafana/grafana.ini est remplacé.
@@ -40,7 +41,9 @@ cd "$ENV_DIR"
 docker compose down -v
 rm -f realms/import/*.json
 if [ -f "$REALM" ]; then cp "$REALM" realms/import/; fi
-if [ -f "$INI" ];   then cp "$INI" grafana/grafana.ini; fi
+# Si la pile a été lancée sans ce fichier, Docker a créé un DOSSIER à sa place.
+if [ -d grafana/grafana.ini ]; then rmdir grafana/grafana.ini; fi
+if [ -f "$INI" ]; then cp "$INI" grafana/grafana.ini; fi
 docker compose up -d
 
 # Avec un realm importé on attend « sio2 » ; sinon, le realm d'administration.
@@ -49,7 +52,18 @@ echo "Démarrage de Keycloak..."
 for _ in $(seq 1 60); do
     code=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:8080/realms/$A_ATTENDRE" || true)
     [ "$code" = "200" ] && { echo "Environnement prêt : $NOM."; exit 0; }
+    # Keycloak s'est-il arrêté ? Inutile alors d'attendre trois minutes.
+    [ "$(docker inspect -f '{{.State.Running}}' kc_keycloak 2>/dev/null)" = "true" ] || break
     sleep 3
 done
-echo "Keycloak ne répond pas après 3 minutes : voir « docker logs kc_keycloak »."
+
+# Cause la plus fréquente : le realm importé impose une politique de mots de passe
+# que les valeurs de .env ne respectent pas. Keycloak refuse alors de démarrer.
+if docker logs kc_keycloak 2>&1 | grep -q "invalidPassword"; then
+    echo "Keycloak a refusé l'import : MDP_ALICE ou MDP_BOB, dans .env, ne respecte pas la"
+    echo "politique de mots de passe du realm (14 caractères au moins, différent du nom"
+    echo "d'utilisateur). Corrigez .env puis relancez cette commande."
+else
+    echo "Keycloak ne répond pas : voir « docker logs kc_keycloak »."
+fi
 exit 1

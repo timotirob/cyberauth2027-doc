@@ -6,3 +6,7 @@ environnement/realms/import/*.json
 
 # Jetons obtenus pendant le TP : des titres au porteur, à ne jamais versionner
 jetons.json
+
+# Configuration active de Grafana : copie de travail d'un point de départ, créée par
+# outils/charger-depart.sh et modifiée pendant le TP
+environnement/grafana/grafana.ini

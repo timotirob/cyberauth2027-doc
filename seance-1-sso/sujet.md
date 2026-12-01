@@ -110,15 +110,16 @@ Retenez deux choses avant de pratiquer :
    > Le compte administrateur de Keycloak est créé au tout premier démarrage.
    > Fixez son mot de passe avant de lancer la pile.
 
-3. Vérifiez votre poste, puis démarrez :
+3. Vérifiez votre poste, puis mettez l'environnement en place :
 
    ```bash
    bash outils/verifier-poste.sh
-   cd environnement
-   docker compose up -d
+   bash outils/charger-depart.sh depart-seance-1
    ```
 
-   Le premier démarrage télécharge deux images et prend une à deux minutes.
+   La seconde commande demande confirmation (répondez `oui`), prépare la
+   configuration de départ et démarre la pile. Le premier lancement télécharge
+   les images et prend une à deux minutes.
 
 4. Ouvrez dans Chrome :
 
@@ -166,7 +167,8 @@ que vous ferez concerne ce realm, plus `master`.
 3. **Create**. Vous arrivez sur la fiche d'alice.
 4. Onglet **Credentials**, bouton **Set password**. Saisissez un mot de passe,
    passez **Temporary** sur *Off*, puis **Save** et **Save password**.
-5. Recommencez pour `bob` (`bob@sio2.example`, Bob Durand).
+5. Recommencez pour `bob` (`bob@sio2.example`, Bob Durand). La liste n'étant plus
+   vide, le bouton s'appelle maintenant **Add user**.
 6. Reportez ces deux mots de passe dans `environnement/.env`, lignes `MDP_ALICE`
    et `MDP_BOB` : le script de vérification s'en servira.
 
