@@ -121,6 +121,9 @@ Keycloak s'appelle `+keycloak.localhost+` et non `+localhost+` : c'est ce qui pe
 
 | `+outils/nettoyer-export.py+`
 | Professeur : rendre un export de realm versionnable
+
+| `+outils/publier-etudiants.sh <N>+`
+| Professeur : publier la séance N vers le dépôt des étudiants, sans corrigé ni évaluation
 |===
 
 == Exécuter du Python ou du PHP sans rien installer
