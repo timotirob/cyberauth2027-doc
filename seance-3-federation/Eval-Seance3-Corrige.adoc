@@ -1,0 +1,185 @@
+= Séance 3 — Exercice d'évaluation — Corrigé
+:author: Timothée Robert
+:toc: left
+:toc-title: Sommaire
+:icons: font
+:source-highlighter: highlightjs
+
+Corrigé de l'évaluation de la séance 3 (barème sur 20 points, porte sur la séance 2).
+
+toc::[]
+
+== Question A1 – Facteurs d'authentification (3 points)
+
+**a) — 2 pts, 0,5 par moyen.**
+
+[cols="3,2", options="header"]
+|===
+| Moyen
+| Famille
+
+| code PIN
+| **connaissance** (ce que je sais)
+
+| clé de sécurité USB
+| **possession** (ce que j'ai)
+
+| reconnaissance du visage
+| **inhérence** (ce que je suis)
+
+| code affiché par une application du téléphone
+| **possession** (le téléphone)
+|===
+
+_Erreur fréquente : classer le code du téléphone en « connaissance » parce que c'est un code que l'on tape. Ce code n'est pas su : il est **produit** par un objet que l'on détient._
+
+**b) — 1 pt.** Non. Le mot de passe et le code PIN relèvent tous deux de la **connaissance** : deux fois la même famille. Une authentification forte combine au moins deux familles **différentes**.
+
+_0,5 pour « non », 0,5 pour la justification par les familles._
+
+== Question A2 – Choisir un seuil de verrouillage (5 points)
+
+**a) — 1 pt.** Bloquer à tort un élève légitime : risque de **première espèce**, qui touche la **Disponibilité**. Laisser entrer un attaquant : risque de **deuxième espèce**, qui touche la **Confidentialité** (et, ici, l'**Intégrité** des notes si le compte est celui d'un enseignant).
+
+_0,5 par risque associé à son critère. Les mots « première / deuxième espèce » ne sont pas exigés si les deux risques sont clairement décrits._
+
+**b) — 2 pts.**
+
+[cols="1,2,2,1", options="header"]
+|===
+| Seuil _k_
+| Blocage à tort : 0,1ᵏ
+| Intrusion : _k_ × 0,02
+| Somme
+
+| 1
+| 0,1
+| 0,02
+| 0,12
+
+| **2**
+| **0,01**
+| **0,04**
+| **0,05**
+
+| 3
+| 0,001
+| 0,06
+| 0,061
+
+| 4
+| 0,0001
+| 0,08
+| 0,0801
+|===
+
+_0,5 par ligne juste._
+
+**c) — 1 pt.** **__k__ = 2**, qui minimise la somme (0,5). Aucun seuil n'annule les deux risques : baisser le seuil réduit l'intrusion mais augmente le blocage à tort, et inversement. On choisit le moindre mal (0,5).
+
+**d) — 1 pt.** Non. Le risque d'intrusion étant devenu très faible, on peut se permettre plus d'essais : le seuil se déplace **vers le haut**. Vérification : les sommes deviennent 0,101 ; 0,012 ; **0,004** ; 0,0041 — le meilleur seuil passe à **3**.
+
+_0,5 pour le sens, 0,5 pour la justification (par le raisonnement ou par le calcul). Le calcul complet n'est pas exigé._
+
+_À faire remarquer à la correction : c'est le même réglage qu'en TP, où l'on avait trouvé 3 avec d'autres hypothèses. Le « bon » seuil n'existe pas dans l'absolu : il dépend des probabilités retenues, donc du contexte._
+
+== Question A3 – Corriger un générateur TOTP (5 points)
+
+**a) — 1 pt.** La **clé** (le secret partagé à l'enrôlement) et l'**heure** (0,5). Seule la clé doit rester secrète : l'heure et l'algorithme sont publics (0,5).
+
+**b) — 3 pts, un point par erreur.**
+
+[cols="1,6,4", options="header"]
+|===
+| Ligne
+| Ce qui est faux
+| Correction
+
+| **8**
+| la position est lue dans le **premier** octet de l'empreinte ; elle doit l'être dans le **dernier**
+| `+position = empreinte[19] & 0x0F+` (ou `+empreinte[-1]+`)
+
+| **10**
+| le bit de signe n'est pas effacé : le nombre peut dépasser 2³¹, et le code est faux environ une fois sur deux
+| `+nombre = struct.unpack(">I", morceau)[0] & 0x7FFFFFFF+`
+
+| **14**
+| le compteur est le **reste** de la division (un nombre entre 0 et 29) au lieu du **quotient** : ce n'est plus le numéro de la tranche de 30 secondes
+| `+return hotp(cle, instant // PERIODE)+`
+|===
+
+_Un point par erreur si la ligne **et** la correction sont justes ; 0,5 si l'erreur est repérée sans correction exacte. Ne pas pénaliser un élève qui écrit le masque en binaire ou en décimal (2 147 483 647)._
+
+_Pour le professeur : ces trois erreurs ont été rejouées. Sur 2000 instants tirés au hasard, l'erreur de la ligne 8 seule laisse 6 % de codes justes, celle de la ligne 10 seule 49 %, celle de la ligne 14 seule aucun (le programme ne produit alors que 30 codes différents, toujours les mêmes)._
+
+**c) — 1 pt.** Compteur : 1 804 577 420 ÷ 30 = **60 152 580** (division entière, reste 20) — 0,5. Vingt secondes de la tranche sont écoulées : le code changera dans 30 − 20 = **10 secondes** — 0,5.
+
+_Vérification sans calcul lourd : à 8 h 30 min 20 s, la tranche en cours a commencé à la seconde 0 de la minute ; il reste donc 10 secondes._
+
+== Question A4 – TOTP ou passkey face à l'hameçonnage (4 points)
+
+**a) — 1 pt.** Oui. Le faux site reçoit le mot de passe et le code, et les **rejoue aussitôt** sur le vrai site : un code TOTP reste valable une trentaine de secondes (0,5). Ce code n'est lié à **aucun site** : rien, dans le code, ne dit où il a été saisi (0,5).
+
+**b) — 1,5 pt.** Une passkey est **liée au site** (au domaine) pour lequel elle a été créée (0,5). C'est le **navigateur** qui refuse (0,5) : la page vient de `+notabene-lycee.example+`, pas du domaine de Keycloak, il ne présente donc pas la passkey. L'enseignante n'a aucune décision à prendre, donc aucune erreur à commettre (0,5).
+
+**c) — 1,5 pt, 0,5 par moyen.**
+
+[cols="1,2,6", options="header"]
+|===
+| Moyen
+| Ce que contient la base
+| Utilisable pour se connecter ?
+
+| Mot de passe
+| une **empreinte** (Argon2id)
+| pas directement : il faut retrouver le mot de passe par essais, ce que la longueur et le hachage lent rendent coûteux
+
+| TOTP
+| la **clé** elle-même, récupérable
+| **oui** : elle permet de calculer tous les codes à venir
+
+| Passkey
+| la **clé publique** seulement
+| **non** : elle ne sert qu'à vérifier une signature
+|===
+
+== Question A5 – Lire un flux d'authentification (3 points)
+
+**a) — 0,5 pt.** Son mot de passe seulement : la condition de la ligne 3 est fausse, le sous-flux n'est pas exécuté.
+
+**b) — 0,5 pt.** Son mot de passe (ligne 1), puis un code TOTP (ligne 4).
+
+**c) — 1 pt.** Après son mot de passe, Keycloak l'**oblige à enrôler** un second facteur avant de le laisser entrer : la ligne 4 est _Required_, il ne peut pas l'éviter.
+
+_0,5 si la réponse est « il est refusé » sans mention de l'enrôlement imposé._
+
+**d) — 1 pt.** Les **codes de secours** (_recovery codes_), générés à l'avance (0,5). Une précaution parmi : chacun ne sert **qu'une fois** ; ils se rangent **hors** du téléphone et de l'ordinateur (sur papier, en lieu sûr) ; il faut en régénérer quand la liste s'épuise (0,5).
+
+== Grille des erreurs fréquentes
+
+[cols="4,6", options="header"]
+|===
+| Erreur observée
+| Remédiation
+
+| « Deux secrets, donc authentification forte »
+| Faire nommer la **famille** de chaque moyen avant de conclure.
+
+| Tableau juste, mais aucune phrase de conclusion
+| Rappeler que l'épreuve attend une décision **argumentée**, pas un tableau.
+
+| « Le seuil idéal est 3 », récité
+| Refaire le calcul avec d'autres probabilités : le seuil dépend des hypothèses.
+
+| Erreur repérée sans numéro de ligne
+| Exiger « ligne N : … ». C'est le format de l'épreuve.
+
+| Confusion entre `+//+` et `+%+`
+| Poser à la main 100 ÷ 30 : quotient 3 (la tranche), reste 10 (les secondes écoulées).
+
+| « La passkey est plus sûre car elle est chiffrée »
+| Revenir au TP : c'est le **navigateur** qui a refusé (`+SecurityError+`), à cause du domaine.
+
+| « La clé TOTP est hachée comme un mot de passe »
+| Rappeler que le serveur doit **refaire le calcul** : il lui faut la clé elle-même.
+|===

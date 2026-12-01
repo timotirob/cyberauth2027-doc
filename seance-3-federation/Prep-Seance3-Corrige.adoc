@@ -1,0 +1,153 @@
+= Séance 3 — Exercice de préparation — Corrigé
+:author: Timothée Robert
+:toc: left
+:toc-title: Sommaire
+:icons: font
+:source-highlighter: highlightjs
+
+Corrigé de l'exercice de préparation distribué en fin de séance 3. Il n'est pas noté ; les repères de barème donnent l'ordre de grandeur de ce que vaudra chaque type de question à l'évaluation.
+
+toc::[]
+
+== Question B1 – Qui est client de qui ?
+
+a)
+
+[cols="1,1,2", options="header"]
+|===
+| Échange
+| Client
+| Fournisseur d'identité
+
+| Wiki ↔ Keycloak
+| le Wiki
+| Keycloak
+
+| Keycloak ↔ GitHub
+| **Keycloak**
+| GitHub
+|===
+
+Keycloak tient les deux rôles à la fois : fournisseur pour les applications, client de GitHub.
+
+b) Keycloak a donné à GitHub son **adresse de retour** (_redirect URI_). GitHub a donné à Keycloak un **identifiant de client** et un **secret de client**. Le secret est… le secret : il se range dans `+.env+`, jamais dans un fichier versionné.
+
+c) Non : c'est GitHub qui vérifie son mot de passe ; Keycloak ne le voit jamais. Sa fiche ne contient **aucun mot de passe**, mais un **lien d'identité** vers son compte GitHub (identifiant et nom chez GitHub).
+
+d) Disponibilité : si GitHub est en panne ou si le compte y est suspendu, la développeuse ne peut plus entrer. Confidentialité : si son compte GitHub est piraté, l'attaquant entre dans les applications de _TransLog_ — et un second facteur exigé par Keycloak au formulaire ne le protège pas, puisqu'il n'y passe pas.
+
+_Repère de barème : le tableau du a) vaut à lui seul un quart de l'exercice. L'erreur à ne pas faire : écrire que GitHub est « le client » parce qu'on s'y connecte._
+
+== Question B2 – Lire et corriger une règle de rôles
+
+a)
+
+[cols="1,2,1", options="header"]
+|===
+| Jeton
+| `+realm_access.roles+`
+| Rôle renvoyé
+
+| 1
+| `+["editeur"]+`
+| `+Editeur+`
+
+| 2
+| `+["administrateur", "editeur"]+`
+| `+Editeur+`
+
+| 3
+| `+["default-roles-translog"]+`
+| `+Admin+`
+|===
+
+b)
+
+[cols="1,3,5,3", options="header"]
+|===
+| Ligne
+| Défaut
+| Conséquence
+| Correction
+
+| **8**
+| `+editeur+` est testé **avant** `+administrateur+`
+| un utilisateur qui possède les deux rôles n'obtient que `+Editeur+` (jeton 2)
+| tester `+administrateur+` d'abord
+
+| **9**
+| le cas par défaut renvoie `+'Admin'+`
+| un utilisateur **sans aucun rôle** devient administrateur (jeton 3)
+| renvoyer le rôle le plus faible, `+'Lecteur'+`
+|===
+
+Fonction corrigée :
+
+[source,php]
+----
+return in_array('administrateur', $roles) ? 'Admin'
+     : (in_array('editeur', $roles) ? 'Editeur' : 'Lecteur');
+----
+
+_Le second défaut est le plus grave : c'est un contrôle d'accès défaillant (OWASP A01). Un défaut doit toujours être **sûr** : en cas de doute, le moins de droits possible._
+
+_Repère de barème : un point par défaut si la ligne et la correction sont justes._
+
+c) Si le jeton ne contient pas `+realm_access+` ou pas `+roles+`, `+$roles+` vaut un tableau vide au lieu de provoquer une erreur. La fonction renvoie alors le cas par défaut — d'où l'importance que ce défaut soit sûr.
+
+d) Non. L'application a lu les rôles dans le jeton reçu **à la connexion** (ou au dernier renouvellement du jeton). Elle garde ses droits jusqu'à sa prochaine connexion, ou jusqu'à ce que l'application obtienne un nouveau jeton.
+
+== Question B3 – Sessions et déconnexion
+
+a) Non. En se connectant au Wiki, Karim a ouvert une **session chez Keycloak**. Quand _Tournées_ le redirige vers Keycloak, celui-ci le reconnaît et renvoie un code aussitôt : c'est la connexion unique.
+
+b) **Trois** : une chez Keycloak, une chez le Wiki, une chez _Tournées_.
+
+c)
+
+[cols="1,1", options="header"]
+|===
+| Session de Karim…
+| Ouverte ou fermée ?
+
+| … chez le Wiki
+| fermée
+
+| … chez Keycloak
+| **ouverte**
+
+| … chez Tournées
+| **ouverte**
+|===
+
+Oui : le collègue clique sur « Connexion » ; le Wiki le redirige vers Keycloak, où la session de Karim est toujours ouverte ; il entre **sans mot de passe**.
+
+d) La session chez Keycloak est désormais **fermée** : le collègue devra fournir un mot de passe. La session chez _Tournées_ reste **ouverte** : _Tournées_ n'a pas été prévenu.
+
+== Question B4 – Exploiter un journal d'évènements
+
+a) Trois échecs de connexion en onze secondes sur le compte de m.leroy (lignes 1 à 3), puis le **verrouillage temporaire** du compte (ligne 4), puis une nouvelle tentative refusée parce que le compte est verrouillé (ligne 5). C'est la **détection de force brute** ; le seuil est de **3** échecs.
+
+b) Non : le compte étant verrouillé, Keycloak refuse **sans examiner** le mot de passe. La personne a vu le même message que pour une erreur ordinaire (« identifiant ou mot de passe incorrect ») : rien ne lui indique que le compte existe, ni qu'il est verrouillé.
+
+c) Inquiétante : quelqu'un d'extérieur a essayé de deviner le mot de passe de m.leroy, qui s'est connecté normalement depuis son bureau huit minutes plus tard. Rassurante : m.leroy lui-même, depuis chez lui ou depuis son téléphone, s'est trompé trois fois, puis est arrivé au bureau.
+
+_Le journal ne tranche pas : il donne des faits. Il faut interroger m.leroy._
+
+d) La ligne 6 vient du **navigateur** de m.leroy. La ligne 7 vient du **serveur du Wiki**, qui échange directement le code contre les jetons, sans passer par le navigateur.
+
+e) On ne peut pas l'affirmer à la seule lecture, mais c'est très probablement non : onze minutes après la ligne 6, depuis le même poste, la session ouverte chez Keycloak a servi (connexion unique). Keycloak enregistre un `+LOGIN+` même dans ce cas.
+
+f) Non : un mot de passe erroné est souvent proche du bon, ou valable sur un autre site ; un journal ne doit **jamais** contenir de secret. Non plus : les adresses IP et les heures de connexion sont des **données personnelles** ; le RGPD impose une durée de conservation limitée et justifiée.
+
+== Question B5 – Couper un accès
+
+a) Le dernier jeton d'accès de _Tournées_ expire à 14 h 07 + 5 min = **14 h 12**. À ce moment, _Tournées_ demande un nouveau jeton, Keycloak refuse (les sessions sont fermées depuis 14 h 10), et _Tournées_ ferme sa session.
+
+b) Le Wiki ne revient jamais interroger Keycloak : sa session, ouverte à 9 h, dure 8 heures, soit jusqu'à **17 h**.
+
+c) _Tournées_ : raccourcir la durée de vie du jeton d'accès. Wiki : lui faire renouveler son jeton (comme _Tournées_), raccourcir sa propre session, ou lui faire accepter une déconnexion commandée par Keycloak.
+
+d) Avantage : une révocation effective en dix secondes au plus. Inconvénient : chaque application interroge Keycloak toutes les dix secondes pour chaque utilisateur — charge accrue, et la moindre indisponibilité de Keycloak déconnecte tout le monde. Aucune valeur n'annule les deux risques : on choisit un compromis.
+
+_Repère de barème : le calcul d'heure vaut la moitié des points de la question, la justification l'autre moitié._

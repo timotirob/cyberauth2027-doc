@@ -3,7 +3,7 @@
 Outil du professeur (les étudiants n'en ont pas besoin).
 
 Un export complet contient trois sortes de secrets qu'on ne veut pas dans un dépôt :
-  1. le secret des clients confidentiels (en clair) ;
+  1. le secret des clients confidentiels et des fournisseurs d'identité (en clair) ;
   2. l'empreinte des mots de passe des utilisateurs ;
   3. les clés privées qui signent les jetons.
 
@@ -17,7 +17,15 @@ import json
 import sys
 
 # Secret de chaque client confidentiel -> variable d'environnement qui le porte.
-SECRETS_CLIENTS = {"grafana": "GRAFANA_CLIENT_SECRET", "labo": "LABO_CLIENT_SECRET"}
+SECRETS_CLIENTS = {
+    "grafana": "GRAFANA_CLIENT_SECRET",
+    "labo": "LABO_CLIENT_SECRET",
+    "gitea": "GITEA_CLIENT_SECRET",
+}
+
+# Fournisseurs d'identité externes : leur identifiant et leur secret sont propres à
+# chaque étudiant (application OAuth créée dans son compte GitHub).
+FOURNISSEURS = {"github": ("GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET")}
 
 
 def nettoyer(realm: dict) -> dict:
@@ -33,6 +41,12 @@ def nettoyer(realm: dict) -> dict:
             utilisateur["credentials"] = [
                 {"type": "password", "value": "${" + variable + "}", "temporary": False}
             ]
+
+    for fournisseur in realm.get("identityProviders", []):
+        variables = FOURNISSEURS.get(fournisseur["alias"])
+        if variables:
+            fournisseur["config"]["clientId"] = "${" + variables[0] + "}"
+            fournisseur["config"]["clientSecret"] = "${" + variables[1] + "}"
 
     realm.get("components", {}).pop("org.keycloak.keys.KeyProvider", None)
     return realm

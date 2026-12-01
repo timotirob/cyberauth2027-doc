@@ -9,8 +9,8 @@
 #   bash outils/charger-depart.sh depart-seance-1      première mise en place
 #   bash outils/charger-depart.sh depart-seance-2      repartir de la séance 2
 #
-# ATTENTION : tout ce que vous avez configuré dans Keycloak et Grafana est effacé,
-# et environnement/grafana/grafana.ini est remplacé.
+# ATTENTION : tout ce que vous avez configuré dans Keycloak, Grafana et Gitea est
+# effacé, et environnement/grafana/grafana.ini est remplacé.
 # Les mots de passe des comptes importés et les secrets des clients viennent de
 # votre fichier .env.
 # =============================================================================
@@ -38,7 +38,8 @@ if [ "${2:-}" != "--oui" ]; then
 fi
 
 cd "$ENV_DIR"
-docker compose down -v
+# --profile '*' : arrêter aussi les services lancés sur demande (Gitea, séance 3).
+docker compose --profile '*' down -v
 rm -f realms/import/*.json
 if [ -f "$REALM" ]; then cp "$REALM" realms/import/; fi
 # Si la pile a été lancée sans ce fichier, Docker a créé un DOSSIER à sa place.

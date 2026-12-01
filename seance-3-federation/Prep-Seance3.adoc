@@ -1,0 +1,160 @@
+= Séance 3 — Exercice de préparation
+:author: Timothée Robert
+:toc: left
+:toc-title: Sommaire
+:icons: font
+:source-highlighter: highlightjs
+
+À distribuer en fin de séance 3 (30 minutes, non noté). Prépare l'évaluation du début de la séance 4, qui portera sur la fédération d'identité, les rôles, les sessions, le journal d'évènements et la révocation.
+
+toc::[]
+
+== EXERCICE B — PRÉPARATION (30 minutes, non noté)
+
+[NOTE]
+.Objectif
+====
+Cet exercice a la forme de l'évaluation de la semaine prochaine. Travaillez **sans machine et sans document**. Lorsqu'une question porte sur un extrait numéroté, citez les **numéros de lignes**.
+====
+
+**Contexte.** _TransLog_ est une PME de transport. Ses salariés utilisent deux applications internes : un **Wiki** et un outil de suivi, **Tournées**. Leur connexion est déléguée à un serveur Keycloak (realm `+translog+`). Les développeurs d'un prestataire extérieur, eux, entrent avec leur compte **GitHub**.
+
+=== Question B1 – Qui est client de qui ?
+
+a) Compléter le tableau.
+
+[cols="1,1,2", options="header"]
+|===
+| Échange
+| Client
+| Fournisseur d'identité
+
+| Wiki ↔ Keycloak
+|
+|
+
+| Keycloak ↔ GitHub
+|
+|
+|===
+
+b) Pour relier Keycloak à GitHub, des informations ont été recopiées d'un côté à l'autre. Lesquelles Keycloak a-t-il données à GitHub ? Lesquelles GitHub a-t-il données à Keycloak ? Laquelle est un secret ?
+
+c) Une développeuse du prestataire entre pour la première fois par GitHub. Keycloak connaît-il son mot de passe ? Que contient sa fiche dans Keycloak ?
+
+d) Citer un risque nouveau pour la **Disponibilité**, et un pour la **Confidentialité**, introduits par cette fédération.
+
+=== Question B2 – Lire et corriger une règle de rôles
+
+L'application _Tournées_ déduit ses droits des rôles portés par le jeton d'accès.
+
+[source,php]
+----
+1.   /**
+2.    * Déduit le rôle dans Tournées des rôles portés par le jeton d'accès.
+3.    */
+4.   function roleApplicatif(array $jeton): string
+5.   {
+6.       $roles = $jeton['realm_access']['roles'] ?? [];
+7.
+8.       return in_array('editeur', $roles) ? 'Editeur'
+9.            : (in_array('administrateur', $roles) ? 'Admin' : 'Admin');
+10.  }
+----
+
+a) Que renvoie cette fonction pour chacun de ces trois jetons ?
+
+[cols="1,2,1", options="header"]
+|===
+| Jeton
+| `+realm_access.roles+`
+| Rôle renvoyé
+
+| 1
+| `+["editeur"]+`
+|
+
+| 2
+| `+["administrateur", "editeur"]+`
+|
+
+| 3
+| `+["default-roles-translog"]+`
+|
+|===
+
+b) Cette fonction contient **deux** défauts. Pour chacun : le numéro de ligne, la conséquence, la correction.
+
+c) À quoi sert `+?? []+` à la ligne 6 ?
+
+d) L'administrateur retire le rôle `+editeur+` à une salariée **pendant qu'elle utilise** _Tournées_. Perd-elle ses droits immédiatement ? Quand ?
+
+=== Question B3 – Sessions et déconnexion
+
+Karim se connecte au Wiki à 9 h, puis ouvre _Tournées_ dans un autre onglet.
+
+a) Saisit-il de nouveau son mot de passe pour _Tournées_ ? Pourquoi ?
+
+b) Combien de sessions existent à ce moment ? Chez qui ?
+
+c) Karim clique sur « Déconnexion » dans le Wiki. Cette déconnexion ne prévient pas Keycloak. Compléter, puis répondre : un collègue qui s'assoit à son poste peut-il entrer dans le Wiki sous le nom de Karim ?
+
+[cols="1,1", options="header"]
+|===
+| Session de Karim…
+| Ouverte ou fermée ?
+
+| … chez le Wiki
+|
+
+| … chez Keycloak
+|
+
+| … chez Tournées
+|
+|===
+
+d) On modifie le Wiki pour que sa déconnexion passe par Keycloak. Qu'est-ce qui change dans le tableau ? Qu'est-ce qui ne change pas ?
+
+=== Question B4 – Exploiter un journal d'évènements
+
+Extrait du journal de Keycloak, un mardi matin.
+
+[source,text]
+----
+1.   09:12:04  LOGIN_ERROR    user=m.leroy  ip=203.0.113.50  client=wiki      error=invalid_user_credentials
+2.   09:12:09  LOGIN_ERROR    user=m.leroy  ip=203.0.113.50  client=wiki      error=invalid_user_credentials
+3.   09:12:15  LOGIN_ERROR    user=m.leroy  ip=203.0.113.50  client=wiki      error=invalid_user_credentials
+4.   09:12:15  USER_DISABLED_BY_TEMPORARY_LOCKOUT  user=m.leroy
+5.   09:12:21  LOGIN_ERROR    user=m.leroy  ip=203.0.113.50  client=wiki      error=user_temporarily_disabled
+6.   09:20:40  LOGIN          user=m.leroy  ip=10.0.4.17     client=wiki
+7.   09:20:41  CODE_TO_TOKEN  user=m.leroy  ip=10.0.0.5      client=wiki
+8.   09:31:02  LOGIN          user=m.leroy  ip=10.0.4.17     client=tournees
+9.   09:31:02  CODE_TO_TOKEN  user=m.leroy  ip=10.0.0.6      client=tournees
+----
+
+a) Que s'est-il passé entre les lignes 1 et 5 ? Quel réglage explique la ligne 4, et quel seuil a été choisi ?
+
+b) À la ligne 5, peut-on savoir si le mot de passe saisi était le bon ? Qu'a vu la personne à l'écran ?
+
+c) Les lignes 1 à 5 viennent de `+203.0.113.50+`, la ligne 6 de `+10.0.4.17+` (le réseau interne). Proposer deux explications, l'une inquiétante, l'autre non.
+
+d) Pourquoi l'adresse de la ligne 7 diffère-t-elle de celle de la ligne 6 ?
+
+e) À la ligne 8, m.leroy a-t-il ressaisi son mot de passe ?
+
+f) Ce journal doit-il enregistrer les mots de passe essayés aux lignes 1 à 3 ? Peut-on le conserver indéfiniment ? Justifier.
+
+=== Question B5 – Couper un accès
+
+Le jeton d'accès émis par Keycloak vit **5 minutes**. _Tournées_ renouvelle son jeton à chaque expiration ; le Wiki ne le fait pas et garde sa propre session **8 heures**.
+
+L'ordinateur de Karim, connecté aux deux applications depuis 9 h, est volé à 14 h 02. À 14 h 10, l'administrateur ferme toutes les sessions de Karim dans Keycloak. Le dernier jeton d'accès de _Tournées_ avait été émis à 14 h 07.
+
+a) Jusqu'à quelle heure, au plus tard, le voleur peut-il utiliser _Tournées_ ?
+
+b) Et le Wiki ?
+
+c) Proposer une mesure pour réduire chacun de ces deux délais.
+
+d) On propose de fixer la durée de vie du jeton à 10 secondes. Donner un avantage et un inconvénient.

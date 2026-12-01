@@ -65,7 +65,7 @@ bash outils/verifier-poste.sh                      # Docker, ports, images
 bash outils/charger-depart.sh depart-seance-1      # état de départ + démarrage
 ----
 
-[cols="2,2", options="header"]
+[cols="2,3", options="header"]
 |===
 | Adresse
 | Service
@@ -75,6 +75,9 @@ bash outils/charger-depart.sh depart-seance-1      # état de départ + démarra
 
 | http://localhost:3000
 | Grafana
+
+| http://localhost:3001
+| Gitea (séance 3, démarré sur demande)
 |===
 
 Keycloak s'appelle `+keycloak.localhost+` et non `+localhost+` : c'est ce qui permet au navigateur **et** au conteneur Grafana de le joindre à la même adresse (voir les commentaires de `+environnement/compose.yaml+`).
@@ -94,6 +97,9 @@ Keycloak s'appelle `+keycloak.localhost+` et non `+localhost+` : c'est ce qui pe
 
 | `+outils/verifier-seance-2.sh+`
 | Fin de séance 2 : réglages du realm, second facteur, générateur TOTP
+
+| `+outils/verifier-seance-3.sh+`
+| Fin de séance 3 : fournisseur GitHub, rôles, déconnexion, journal, Gitea
 
 | `+outils/decoder-jwt.sh+`
 | Afficher l'en-tête et le contenu d'un jeton JWT
@@ -115,10 +121,21 @@ docker compose run --rm python python totp.py --test
 docker compose run --rm php php totp.php --test
 ----
 
+== Gitea, la deuxième application (séance 3)
+
+Gitea ne démarre que sur demande, depuis le dossier `+environnement+` :
+
+[source,bash]
+----
+docker compose --profile gitea up -d
+----
+
+Sa configuration vit dans son propre volume : `+charger-depart.sh+` l'efface avec le reste, et les points de départ ne la restaurent pas.
+
 == Points de départ de séance
 
-`+depart-seance-N+` désigne l'état **corrigé** de la séance N-1 : un realm (`+environnement/realms/+`) et une configuration de Grafana (`+environnement/grafana/+`). `+depart-seance-1+` est un Keycloak vide. Un étudiant qui n'a pas terminé, ou dont le poste a changé, le charge avec `+charger-depart.sh+` et repart propre. Ces fichiers ne contiennent aucun secret : mots de passe et secret du client viennent de `+.env+` au moment de l'import.
+`+depart-seance-N+` désigne l'état **corrigé** de la séance N-1 : un realm (`+environnement/realms/+`) et une configuration de Grafana (`+environnement/grafana/+`). `+depart-seance-1+` est un Keycloak vide. Un étudiant qui n'a pas terminé, ou dont le poste a changé, le charge avec `+charger-depart.sh+` et repart propre. Ces fichiers ne contiennent aucun secret : mots de passe, secrets des clients et identifiants du fournisseur GitHub viennent de `+.env+` au moment de l'import.
 
 == Versions
 
-Keycloak 26.8.2 (`+quay.io/keycloak/keycloak+`), Grafana 13.3.2, Python 3.15.2 et PHP 8.5.13 — épinglées dans `+environnement/compose.yaml+`, vérifiées le 1er décembre 2026.
+Keycloak 26.8.2 (`+quay.io/keycloak/keycloak+`), Grafana 13.3.2, Gitea 28.4.0, Python 3.15.2 et PHP 8.5.13 — épinglées dans `+environnement/compose.yaml+`, vérifiées le 1er décembre 2026.

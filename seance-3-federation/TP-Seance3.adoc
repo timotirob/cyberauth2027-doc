@@ -1,0 +1,440 @@
+= Séance 3 — Fédération, rôles et déconnexion
+:author: Timothée Robert
+:toc: left
+:toc-title: Sommaire
+:icons: font
+:source-highlighter: highlightjs
+
+**Contexte.** Jusqu'ici, chaque utilisateur a été créé à la main dans Keycloak. Or vos utilisateurs ont déjà une identité ailleurs : sur GitHub, par exemple. Aujourd'hui, Keycloak apprend à **faire confiance à un autre fournisseur** d'identité. Mais laisser entrer ne suffit pas : il faut décider **ce que chacun a le droit de faire** (les rôles), relier une **deuxième application**, savoir **qui s'est connecté**, et pouvoir **couper un accès**.
+
+toc::[]
+
+**Objectif cyber (DICP).** La **Preuve** : un journal qui dit qui a fait quoi, quand, d'où. La **Confidentialité** : des droits au plus juste, un accès que l'on sait retirer. Et un point de vigilance sur la **Disponibilité** : dépendre d'un fournisseur externe, c'est dépendre de sa bonne marche. Références OWASP : _A01 – Contrôles d'accès défaillants_, _A09 – Carences de journalisation et de surveillance_.
+
+**Objectif épreuve.** Lire et critiquer une configuration, raisonner sur un journal d'évènements, justifier un choix de durée ou de droits.
+
+**Livrable de la séance.** Le fichier `+compte-rendu.md+` complété (questions Q1 à Q26) et la sortie de `+verifier-seance-3.sh+`.
+
+**Il vous faut** un compte GitHub (le vôtre).
+
+**Point de départ.** Votre environnement de la séance 2. S'il n'est pas terminé ou si votre poste a changé :
+
+[source,bash]
+----
+bash outils/charger-depart.sh depart-seance-3
+----
+
+[NOTE]
+====
+**Si vous repartez du point de départ**, alice n'a plus de téléphone enrôlé : à sa première connexion, Keycloak lui impose d'en enrôler un. C'est le réglage de la séance 2 qui s'applique (rôle `+administrateur+`). Pour aller vite, la plupart des manipulations d'aujourd'hui se font avec **bob**.
+====
+
+**Avant de commencer**, ajoutez à votre fichier `+environnement/.env+` les quatre lignes de la rubrique « Séance 3 » de `+.env.example+`. Choisissez tout de suite un mot de passe pour `+GITEA_ADMIN_PASSWORD+` (8 caractères au moins) ; les trois autres valeurs seront renseignées au fil de la séance.
+
+[NOTE]
+.Deux sessions à ne pas mélanger
+====
+Comme en séance 2 : la console d'administration dans une fenêtre normale, l'utilisateur (bob, alice, vous) dans une fenêtre de **navigation privée** (`pass:c[Ctrl+Maj+N]`). Fermer toutes les fenêtres privées remet l'utilisateur à zéro.
+====
+
+== Trois acteurs au lieu de deux
+
+En séance 1, Grafana (le **client**) déléguait sa connexion à Keycloak (le **fournisseur d'identité**). Aujourd'hui, Keycloak délègue à son tour :
+
+[source,text]
+----
+   Grafana  ──────────►  Keycloak  ──────────►  GitHub
+   client de Keycloak    fournisseur             fournisseur
+                         pour Grafana,           pour Keycloak
+                         CLIENT de GitHub
+----
+
+Keycloak tient donc **deux rôles à la fois**. C'est le même parcours _authorization code_ qu'en séance 1, joué deux fois de suite. On parle de **fédération d'identité**.
+
+== Partie 1 — « Se connecter avec GitHub » (50 min)
+
+=== Relever l'adresse de retour, côté Keycloak
+
+Console Keycloak, realm `+sio2+` : menu **Identity providers**. Dans la rubrique _Social_, cliquez sur **GitHub**. La page _Add Github provider_ affiche une **Redirect URI**. Copiez-la (bouton _Copy to clipboard_) et **laissez cette page ouverte**.
+
+=== Déclarer Keycloak comme application, côté GitHub
+
+Dans un autre onglet, sur github.com, connecté à votre compte :
+
+. Photo de profil (en haut à droite), **Settings**.
+. Tout en bas du menu de gauche, **Developer settings**, puis **OAuth Apps**.
+. **New OAuth App**. La page _Register a new OAuth app_ s'affiche ; remplissez :
++
+[cols="3,4", options="header"]
+|===
+| Champ
+| Valeur
+
+| Application name
+| `+TP Keycloak SIO2+`
+
+| Homepage URL
+| `+http://keycloak.localhost:8080/realms/sio2/account+`
+
+| Application description
+| laissez vide
+
+| Redirect URI (rubrique _Redirect URIs_)
+| la _Redirect URI_ copiée dans Keycloak
+|===
++
+Ne touchez pas aux cases à cocher (_Allow wildcard matching_, _Enable Device Flow_, _Expire user access tokens_).
+. **Register application**.
+. La page de l'application affiche un **Client ID**. Demandez un secret avec **Generate a new client secret**. GitHub ne l'affichera **qu'une seule fois**.
+. Collez aussitôt ces deux valeurs dans `+environnement/.env+`, lignes `+GITHUB_CLIENT_ID+` et `+GITHUB_CLIENT_SECRET+`. **Nulle part ailleurs** : ni dans le compte rendu, ni dans un fichier versionné.
+
+[NOTE]
+====
+L'interface de GitHub évolue : un libellé peut différer légèrement de ce sujet. L'essentiel est de repartir avec un identifiant, un secret, et d'avoir donné la bonne adresse de retour.
+====
+
+**Q1.** Dans l'échange entre Keycloak et GitHub, qui est le **client** ? Qui est le **fournisseur d'identité** ? Qu'aviez-vous fait d'équivalent en séance 1, et dans quel logiciel ?
+
+**Q2.** L'adresse de retour commence par `+http://keycloak.localhost:8080+` : elle désigne **votre poste**, que GitHub, sur Internet, ne peut pas joindre. Pourquoi cela fonctionnera-t-il quand même ? (Qui suit une redirection ?)
+
+=== Terminer la déclaration, côté Keycloak
+
+Revenez à la page _Add Github provider_ : collez le **Client ID** et le **Client Secret**, laissez l'alias `+github+`, puis **Add**.
+
+=== Première connexion
+
+Ouvrez une fenêtre de navigation privée et gardez-la **jusqu'à la fin de cette partie**.
+
+. Connectez-vous d'abord à github.com dans cette fenêtre.
+. Dans un nouvel onglet, ouvrez http://localhost:3000 et cliquez sur **Sign in with Keycloak**. La page de connexion de Keycloak propose un nouveau bouton : **Sign in with GitHub**. Cliquez dessus, et **arrêtez-vous sur la page de GitHub**, qui vous demande d'autoriser l'application.
+
+**Q3.** Regardez la barre d'adresse. Sur quel site êtes-vous ? Relevez la valeur des paramètres `+client_id+`, `+redirect_uri+`, `+response_type+` et `+scope+`. Lequel de ces paramètres dit ce que Keycloak demande à lire dans votre compte GitHub ? Pourquoi est-il sain qu'il ne demande pas davantage ?
+
+Autorisez l'application. Si Keycloak affiche alors une page **Update Account Information**, complétez les champs manquants et validez : votre profil GitHub ne fournissait pas tout ce que le realm exige (prénom, nom, adresse).
+
+**Q4.** Vous êtes dans Grafana. Avez-vous saisi un mot de passe **dans Keycloak** ? Sous quel nom Grafana vous connaît-il (photo de profil, **Profile**) ?
+
+Dans la console Keycloak, menu **Users** : un utilisateur est apparu. Ouvrez sa fiche.
+
+**Q5.** Que lisez-vous dans l'onglet **Credentials** ? Et dans l'onglet **Identity provider links** ? Qui vérifie désormais le mot de passe de cet utilisateur ?
+
+=== Ce que la fédération change pour la sécurité
+
+**Q6.** GitHub est en panne, ou votre compte GitHub est suspendu : pouvez-vous encore entrer dans Grafana ? Quel critère DICP est touché ? Et si votre compte GitHub est piraté : quel critère, et jusqu'où va l'attaquant ?
+
+En séance 2, vous avez imposé un second facteur aux administrateurs. Vérifiez que cette règle tient toujours :
+
+. Console Keycloak, fiche de **votre** utilisateur (celui venu de GitHub), onglet **Role mapping** : **Assign role**, **Realm roles**, cochez `+administrateur+`, **Assign**.
+. Dans la fenêtre privée, fermez vos deux sessions : _Sign out_ dans Grafana, puis ouvrez http://keycloak.localhost:8080/realms/sio2/protocol/openid-connect/logout et cliquez sur **Logout**.
+. Reconnectez-vous à Grafana par **Sign in with Keycloak**, puis **Sign in with GitHub**.
+
+**Q7.** Keycloak vous a-t-il demandé un code, ou d'enrôler un téléphone ? Qui décide désormais de la force de l'authentification d'un utilisateur qui entre par GitHub ? Proposez une parade.
+
+**Retirez** ensuite le rôle `+administrateur+` à votre utilisateur (onglet **Role mapping**, cochez le rôle, **Unassign**, puis **Remove**).
+
+== Partie 2 — Des rôles Keycloak aux rôles Grafana (40 min)
+
+=== Constat
+
+Connectez **bob** à Grafana et regardez son rôle : photo de profil, **Profile**, rubrique **Organizations**. Faites de même avec le compte venu de GitHub (et avec alice, si son téléphone est enrôlé).
+
+**Q8.** Quel rôle Grafana ont-ils tous ? alice est pourtant `+administrateur+` dans Keycloak. Qu'en concluez-vous sur ce que Grafana lit, aujourd'hui, de ce que Keycloak sait d'un utilisateur ?
+
+=== Un rôle de plus
+
+Console Keycloak : menu **Realm roles**, **Create role**, nom `+editeur+`, **Save**. Puis donnez ce rôle à **bob** (fiche de bob, onglet **Role mapping**, **Assign role**, **Realm roles**).
+
+=== Où voyagent les rôles ?
+
+Rejouez, avec **bob**, le parcours à la main de la séance 1 (client `+labo+`). Dans une fenêtre privée :
+
+[source,text]
+----
+http://keycloak.localhost:8080/realms/sio2/protocol/openid-connect/auth?client_id=labo&response_type=code&scope=openid&redirect_uri=http://localhost:9999/retour&state=etat-de-test
+----
+
+Puis, dans la minute, depuis le dossier `+environnement+` :
+
+[source,bash]
+----
+source .env
+CODE="collez-ici-le-code"
+
+curl -s -X POST http://keycloak.localhost:8080/realms/sio2/protocol/openid-connect/token \
+  -d grant_type=authorization_code \
+  -d code="$CODE" \
+  -d redirect_uri=http://localhost:9999/retour \
+  -d client_id=labo \
+  -d client_secret="$LABO_CLIENT_SECRET" > jetons.json
+
+bash ../outils/decoder-jwt.sh jetons.json access_token
+bash ../outils/decoder-jwt.sh jetons.json id_token
+----
+
+**Q9.** Dans quel jeton trouve-t-on le rôle `+editeur+` ? Sous quel champ exactement ? L'autre jeton le contient-il ? Reliez votre réponse au rôle de chacun des deux jetons (séance 1).
+
+=== Apprendre à Grafana à lire les rôles
+
+Ajoutez cette ligne à la fin de la section `+[auth.generic_oauth]+` de `+environnement/grafana/grafana.ini+` (en une seule ligne) :
+
+[source,ini]
+----
+role_attribute_path = contains(realm_access.roles[*], 'administrateur') && 'Admin' || contains(realm_access.roles[*], 'editeur') && 'Editor' || 'Viewer'
+----
+
+Puis, depuis le dossier `+environnement+` :
+
+[source,bash]
+----
+docker compose restart grafana
+----
+
+Cette expression se lit de gauche à droite, et le premier cas vrai l'emporte. C'est l'équivalent de deux opérateurs ternaires enchaînés :
+
+[source,text]
+----
+administrateur ? 'Admin' : (editeur ? 'Editor' : 'Viewer')
+----
+
+**Q10.** Reconnectez chaque utilisateur à Grafana et complétez.
+
+[cols="2,1,1", options="header"]
+|===
+| Utilisateur
+| Rôles dans Keycloak
+| Rôle dans Grafana
+
+| alice
+|
+|
+
+| bob
+|
+|
+
+| compte venu de GitHub
+|
+|
+|===
+
+**Q11.** Quel rôle Grafana reçoit un utilisateur qui possède **les deux** rôles `+administrateur+` et `+editeur+` ? Un utilisateur qui n'en possède **aucun** ? Pourquoi l'expression se termine-t-elle par `+'Viewer'+` et non par `+'Admin'+` ?
+
+**Q12.** bob étant connecté à Grafana, retirez-lui le rôle `+editeur+` dans Keycloak, puis rechargez la page de son profil Grafana. Son rôle a-t-il changé ? Déconnectez-le et reconnectez-le : et maintenant ? À quel moment Grafana lit-il les rôles ? **Rendez** ensuite le rôle `+editeur+` à bob.
+
+**Q13.** Un collègue propose de gérer les droits directement dans Grafana, « c'est plus simple ». Avec dix applications et deux cents utilisateurs, que devient cette simplicité le jour où un salarié change de service ? Quel risque OWASP vise-t-on en centralisant les rôles ?
+
+== Partie 3 — Une deuxième application : Gitea (40 min)
+
+La connexion unique ne se constate vraiment qu'avec deux applications. **Gitea** est une forge Git — un GitHub que l'on héberge soi-même.
+
+=== Démarrer Gitea
+
+Depuis le dossier `+environnement+` :
+
+[source,bash]
+----
+docker compose --profile gitea up -d
+----
+
+[NOTE]
+====
+Keycloak redémarre lui aussi : son environnement a changé quand vous avez complété `+.env+`. Vos réglages sont conservés ; attendez une trentaine de secondes que la console réponde à nouveau.
+====
+
+Gitea répond sur http://localhost:3001. Il lui faut un compte administrateur local, que l'on crée en ligne de commande (le mot de passe est celui de votre `+.env+`) :
+
+[source,bash]
+----
+docker exec -u git kc_gitea sh -c 'gitea admin user create --admin --username gitadmin --email gitadmin@sio2.example --password "$GITEA_ADMIN_PASSWORD" --must-change-password=false'
+----
+
+=== Déclarer Gitea dans Keycloak
+
+Menu **Clients**, **Create client** — même assistant qu'en séance 1.
+
+[cols="1,6", options="header"]
+|===
+| Écran
+| Réglage
+
+| General settings
+| **Client ID** : `+gitea+` — puis **Next**
+
+| Capability config
+| **Client authentication** : _On_ ; **Standard flow** coché — puis **Next**
+
+| Login settings
+| **Valid redirect URIs** : `+http://localhost:3001/user/oauth2/keycloak/callback+` — puis **Save**
+|===
+
+Onglet **Credentials** : copiez le **Client Secret** et collez-le dans `+.env+`, ligne `+GITEA_CLIENT_SECRET+`.
+
+=== Déclarer Keycloak dans Gitea
+
+. Sur http://localhost:3001, **Connexion**, avec `+gitadmin+` et son mot de passe.
+. Photo de profil (en haut à droite), **Administration du site**. Dans le menu de gauche : **Identité et accès**, **Sources d'authentification**, puis **Ajouter une source d'authentification**.
+. Remplissez, sans toucher au reste, puis validez en bas de page :
++
+[cols="2,6", options="header"]
+|===
+| Champ
+| Valeur
+
+| Type d'authentification
+| OAuth2
+
+| Nom de l'authentification
+| `+keycloak+`
+
+| Fournisseur OAuth2
+| OpenID Connect
+
+| ID du client (clé)
+| `+gitea+`
+
+| Secret du client
+| le secret copié dans Keycloak
+
+| URL de découverte OpenID Connect
+| `+http://keycloak.localhost:8080/realms/sio2/.well-known/openid-configuration+`
+|===
+. Déconnectez `+gitadmin+` (photo de profil, **Déconnexion**).
+
+**Q14.** Pour Grafana, vous aviez saisi trois adresses (`+auth_url+`, `+token_url+`, `+api_url+`). Gitea n'en demande qu'une. Ouvrez-la dans le navigateur : que contient ce document, et qu'y trouve Gitea ?
+
+=== La connexion unique, constatée
+
+Dans une fenêtre privée :
+
+. Connectez **bob** à Grafana (**Sign in with Keycloak**).
+. Dans un autre onglet, ouvrez http://localhost:3001, **Connexion**, puis **Se connecter avec keycloak**.
+
+**Q15.** Gitea vous a-t-il demandé un mot de passe ? Pourquoi ? Gitea ne connaissait pas bob : d'où tient-il son nom et son adresse ?
+
+**Q16.** Console Keycloak, menu **Sessions**. Combien de sessions bob a-t-il ? Que lisez-vous dans la colonne **Clients** ?
+
+=== Se déconnecter : de quoi, au juste ?
+
+**Première expérience.** Dans Gitea, déconnectez bob (photo de profil, **Déconnexion**). Puis cliquez à nouveau sur **Connexion**, **Se connecter avec keycloak**.
+
+**Q17.** bob a-t-il dû ressaisir son mot de passe ? Qu'est-ce que la déconnexion de Gitea a fermé, et qu'a-t-elle laissé ouvert ? Sur un poste partagé (au CDI, par exemple), quel est le risque ?
+
+**Deuxième expérience.** On veut qu'une déconnexion de Grafana ferme **aussi** la session ouverte chez Keycloak.
+
+. Console Keycloak, menu **Clients**, client `+grafana+`. Dans **Valid post logout redirect URIs**, saisissez `+http://localhost:3000/login+`, puis **Save**.
+. Ajoutez à la section `+[auth.generic_oauth]+` de `+grafana.ini+` (une seule ligne) :
++
+[source,ini]
+----
+signout_redirect_url = http://keycloak.localhost:8080/realms/sio2/protocol/openid-connect/logout?post_logout_redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Flogin&client_id=grafana
+----
+. `+docker compose restart grafana+`.
+. Dans une fenêtre privée, connectez bob à Grafana **et** à Gitea. Puis, dans Grafana : photo de profil, **Sign out**.
+. Cliquez sur **Sign in with Keycloak**. Puis rechargez l'onglet de Gitea.
+
+**Q18.** Complétez ce tableau : après chacune des deux expériences, chaque session est-elle ouverte ou fermée ?
+
+[cols="1,4,4", options="header"]
+|===
+| Session de bob…
+| Après la déconnexion de **Gitea** (1re expérience)
+| Après le _Sign out_ de **Grafana** (2e expérience)
+
+| … chez Grafana
+|
+|
+
+| … chez Keycloak
+|
+|
+
+| … chez Gitea
+|
+|
+|===
+
+**Q19.** La deuxième déconnexion est-elle vraiment « globale » ? Que faudrait-il que Keycloak fasse pour qu'elle le soit ?
+
+== Partie 4 — Journal, sessions, révocation (30 min)
+
+=== Tenir un journal
+
+Menu **Realm settings**, onglet **Events**.
+
+. Sous-onglet **User events settings** : activez **Save events**, puis **Save**.
+. Sous-onglet **Admin events settings** : activez **Save events** et **Include representation**, puis **Save**.
+
+Produisez des évènements : dans une fenêtre privée, connectez bob à Grafana en vous **trompant une fois** de mot de passe. Puis, dans la console, retirez le rôle `+editeur+` à bob et rendez-le-lui aussitôt.
+
+Menu **Events**, onglet **User events**. Dépliez une ligne avec la flèche en début de ligne.
+
+**Q20.** Pour une ligne `+LOGIN+` : qui, quand, d'où, vers quelle application ? Quelle ligne garde la trace de votre erreur, et quelle en est la cause enregistrée ?
+
+**Q21.** Le mot de passe erroné que vous avez saisi figure-t-il dans le journal ? Pourquoi est-ce important — alors même qu'il était faux ?
+
+**Q22.** Les lignes `+LOGIN+` et `+CODE_TO_TOKEN+` d'une même connexion n'ont pas la même adresse IP. Qui est à l'origine de chacune de ces deux requêtes ? (Souvenez-vous du schéma de la séance 1.)
+
+Onglet **Admin events**.
+
+**Q23.** Retrouvez le retrait et l'attribution du rôle. Que dit la colonne **Operation type** ? Qui la colonne **User** désigne-t-elle ? Quel critère DICP ce journal sert-il ? Le sous-onglet de réglage proposait une durée d'**Expiration** : donnez une raison de ne pas tout conserver indéfiniment.
+
+=== Couper un accès
+
+**Scénario.** L'ordinateur portable de bob vient d'être volé, sa session ouverte.
+
+. Dans une fenêtre privée, connectez bob à Grafana et à Gitea.
+. Console Keycloak : fiche de bob, onglet **Sessions**, **Logout all sessions**, **Confirm**.
+. Dans la fenêtre de bob, rechargez Grafana, puis Gitea.
+
+**Q24.** bob est-il toujours connecté à Grafana ? À Gitea ? Le voleur est-il arrêté ? Pourquoi les applications n'ont-elles rien remarqué ?
+
+Faites en sorte que Grafana revienne régulièrement **vérifier** auprès de Keycloak :
+
+. Ajoutez à la section `+[auth.generic_oauth]+` de `+grafana.ini+` :
++
+[source,ini]
+----
+use_refresh_token = true
+----
++
+puis `+docker compose restart grafana+`.
+. Console Keycloak, **Realm settings**, onglet **Tokens** : **Access Token Lifespan** à `+1+` minute (pour la démonstration), **Save**.
+. Rejouez le scénario : bob se reconnecte à Grafana et à Gitea ; vous fermez ses sessions ; rechargez Grafana toutes les vingt secondes.
+
+**Q25.** Au bout de combien de temps Grafana renvoie-t-il bob à la page de connexion ? Pourquoi « au plus une minute » ? Et Gitea ?
+
+**Q26.** La durée de vie du jeton d'accès est un réglage. Que gagne-t-on, que perd-on, à la choisir très courte (10 secondes) ? Très longue (une journée) ? Rapprochez ce choix du seuil de verrouillage de la séance 2.
+
+Remettez **Access Token Lifespan** à `+5+` minutes.
+
+=== Vérifier
+
+Depuis le dossier du TP :
+
+[source,bash]
+----
+bash outils/verifier-seance-3.sh
+----
+
+Vérifiez aussi que votre `+.env+` contient bien `+GITHUB_CLIENT_ID+`, `+GITHUB_CLIENT_SECRET+` et `+GITEA_CLIENT_SECRET+` : ils serviront à retrouver votre travail en séance 4.
+
+== Ce qu'il faut retenir
+
+* **Fédérer**, c'est faire confiance à un autre fournisseur d'identité. Keycloak est alors **client** de GitHub tout en restant **fournisseur** pour ses applications.
+* Un compte venu de GitHub n'a **pas de mot de passe** dans Keycloak : c'est GitHub qui authentifie. La sécurité du compte — second facteur compris — et sa disponibilité dépendent désormais de GitHub.
+* Les **rôles** se gèrent en un seul endroit, le fournisseur d'identité. Ils voyagent dans le **jeton d'accès** ; chaque application les traduit dans ses propres droits, avec un **défaut sûr** (le moins de droits possible).
+* Une application lit les rôles **à la connexion** : un changement de rôle n'est pas immédiat.
+* Il y a **plusieurs sessions** : une chez Keycloak, une dans chaque application. Se déconnecter d'une application ne ferme pas les autres.
+* Un **journal** répond à « qui, quand, d'où, quoi ». Il ne contient **jamais** de secret, et ne se conserve pas indéfiniment.
+* **Révoquer** un accès n'est effectif que lorsque l'application revient interroger le fournisseur. La durée de vie du jeton d'accès fixe ce délai : encore un compromis.
+
+== Pour la prochaine séance
+
+L'évaluation de début de séance 4 (30 minutes, sans document ni machine) porte sur cette séance. Vous devez savoir :
+
+* dire, dans une chaîne application → Keycloak → GitHub, qui est client de qui ;
+* expliquer ce que la fédération change pour la disponibilité et pour l'authentification forte ;
+* lire une règle de correspondance de rôles et dire quel rôle reçoit un utilisateur donné ; en corriger une ;
+* décrire l'état des sessions après une déconnexion ou une révocation ;
+* exploiter un extrait de journal d'évènements ;
+* justifier une durée de vie de jeton.

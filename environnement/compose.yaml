@@ -4,6 +4,7 @@
 # Deux conteneurs :
 #   - keycloak : le serveur d'identité (il connaît les comptes et les connecte) ;
 #   - grafana  : une application qui DÉLÈGUE sa connexion à Keycloak.
+# S'y ajoutent, sur demande : gitea (séance 3) et les outils python et php.
 #
 # Démarrage :   docker compose up -d
 # Arrêt :       docker compose down          (les données sont conservées)
@@ -37,6 +38,10 @@ services:
       # Valeurs injectées dans un realm importé (${...} dans le fichier JSON).
       GRAFANA_CLIENT_SECRET: ${GRAFANA_CLIENT_SECRET}
       LABO_CLIENT_SECRET: ${LABO_CLIENT_SECRET}
+      # Séance 3. Valeur par défaut : un .env des premières séances ne les contient pas.
+      GITEA_CLIENT_SECRET: ${GITEA_CLIENT_SECRET:-a-renseigner}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-a-renseigner}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-a-renseigner}
       MDP_ALICE: ${MDP_ALICE}
       MDP_BOB: ${MDP_BOB}
     ports:
@@ -72,6 +77,39 @@ services:
       - grafana_data:/var/lib/grafana
 
   # ---------------------------------------------------------------------------
+  # Séance 3 : une DEUXIÈME application reliée à Keycloak, pour constater la
+  # connexion unique. Gitea est une forge Git (un GitHub que l'on héberge).
+  # Adresse : http://localhost:3001
+  #
+  # Le profil « gitea » fait que « docker compose up -d » ne la démarre pas : elle
+  # n'apparaît qu'à la séance 3, sur demande :
+  #
+  #   docker compose --profile gitea up -d
+  # ---------------------------------------------------------------------------
+  gitea:
+    image: gitea/gitea:28.4.0
+    container_name: kc_gitea
+    profiles: ["gitea"]
+    depends_on:
+      - keycloak
+    environment:
+      # Mot de passe du compte administrateur local, lu par la commande de création
+      # du compte (voir le sujet de la séance 3).
+      GITEA_ADMIN_PASSWORD: ${GITEA_ADMIN_PASSWORD:-}
+      # Pas d'assistant d'installation : base embarquée, configuration figée ici.
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__server__ROOT_URL: http://localhost:3001/
+      # Un utilisateur qui arrive par Keycloak obtient son compte Gitea
+      # automatiquement, sans formulaire d'inscription.
+      GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION: "true"
+      GITEA__oauth2_client__USERNAME: nickname
+    ports:
+      - "3001:3000"
+    volumes:
+      - gitea_data:/data
+
+  # ---------------------------------------------------------------------------
   # Outils de la séance 2 : exécuter le générateur TOTP sans rien installer sur
   # le poste. Le profil « outils » fait que « docker compose up -d » ne les
   # démarre pas ; on les lance à la demande :
@@ -96,3 +134,4 @@ services:
 volumes:
   keycloak_data:
   grafana_data:
+  gitea_data:

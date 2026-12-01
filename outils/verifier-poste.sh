@@ -37,7 +37,7 @@ if [ -f "$ENV_DIR/.env" ]; then ok ".env présent"
 else ko ".env absent" "copiez environnement/.env.example en environnement/.env puis remplissez-le"; fi
 
 echo "== Ports du TP =="
-for port in 8080 3000; do
+for port in 8080 3000 3001; do
     # Un port occupé par NOTRE pile déjà lancée n'est pas un problème.
     if docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null | grep -E '^kc_' | grep -q ":$port->"; then
         ok "port $port utilisé par la pile du TP (déjà lancée)"
@@ -49,7 +49,7 @@ for port in 8080 3000; do
 done
 
 echo "== Images (téléchargement si nécessaire) =="
-for image in $(cd "$ENV_DIR" && docker compose --profile outils config --images 2>/dev/null); do
+for image in $(cd "$ENV_DIR" && docker compose --profile '*' config --images 2>/dev/null); do
     if docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >/dev/null 2>&1; then
         ok "$image"
     else

@@ -1,0 +1,129 @@
+= Séance 3 — Exercice d'évaluation
+:author: Timothée Robert
+:toc: left
+:toc-title: Sommaire
+:icons: font
+:source-highlighter: highlightjs
+
+À distribuer en début de séance 3 (30 minutes, 20 points). Porte sur la séance 2 : facteurs d'authentification, verrouillage, TOTP, passkeys, flux d'authentification.
+
+toc::[]
+
+== EXERCICE A — ÉVALUATION (30 minutes, 20 points)
+
+[IMPORTANT]
+.Conditions
+====
+Aucun document, aucune machine ; une calculatrice simple est autorisée. Lorsqu'une question porte sur un extrait numéroté, citez les **numéros de lignes**.
+====
+
+**Contexte.** Un lycée ouvre un portail de notes, _NotaBene_. Les enseignants y saisissent les notes ; les élèves consultent les leurs. La connexion est déléguée à un serveur Keycloak.
+
+=== Question A1 – Facteurs d'authentification (3 points)
+
+a) Classer chacun de ces moyens dans sa famille de facteurs : un code PIN, une clé de sécurité USB, la reconnaissance du visage, un code affiché par une application du téléphone. **(2 pts)**
+
+b) Le lycée propose aux enseignants de se connecter avec leur mot de passe, puis un code PIN à quatre chiffres qu'ils ont choisi. Est-ce une authentification forte ? Justifier. **(1 pt)**
+
+=== Question A2 – Choisir un seuil de verrouillage (5 points)
+
+Le lycée veut verrouiller un compte après _k_ échecs de connexion. On estime que :
+
+* un élève se trompe **1 fois sur 10** à chaque saisie (0,1) ; il est bloqué à tort s'il se trompe _k_ fois de suite ;
+* les mots de passe des élèves sont faibles : un attaquant a **1 chance sur 50** de deviner à chaque essai (0,02) ; avec _k_ essais, sa probabilité de réussir est d'environ _k_ × 0,02.
+
+a) Nommer les deux risques en présence, et dire quel critère DICP chacun touche. **(1 pt)**
+
+b) Compléter le tableau. **(2 pts)**
+
+[cols="1,2,2,1", options="header"]
+|===
+| Seuil _k_
+| Blocage à tort : 0,1ᵏ
+| Intrusion : _k_ × 0,02
+| Somme
+
+| 1
+|
+|
+|
+
+| 2
+|
+|
+|
+
+| 3
+|
+|
+|
+
+| 4
+|
+|
+|
+|===
+
+c) Quel seuil retenir ? Existe-t-il un seuil qui annule les deux risques ? **(1 pt)**
+
+d) Le lycée impose désormais des mots de passe de 14 caractères : l'attaquant n'a plus qu'**1 chance sur 1000** par essai. Le seuil retenu en c) reste-t-il le meilleur ? Dans quel sens se déplace-t-il, et pourquoi ? **(1 pt)**
+
+=== Question A3 – Corriger un générateur TOTP (5 points)
+
+Un enseignant de NSI a écrit ce générateur pour vérifier les codes de son téléphone. Les codes produits sont presque toujours faux.
+
+[source,python]
+----
+1.   import hmac, hashlib, struct
+2.
+3.   PERIODE = 30
+4.
+5.   def hotp(cle, compteur):
+6.       message = struct.pack(">Q", compteur)
+7.       empreinte = hmac.new(cle, message, hashlib.sha1).digest()
+8.       position = empreinte[0] & 0x0F
+9.       morceau = empreinte[position:position + 4]
+10.      nombre = struct.unpack(">I", morceau)[0]
+11.      return str(nombre % 1000000).zfill(6)
+12.
+13.  def totp(cle, instant):
+14.      return hotp(cle, instant % PERIODE)
+----
+
+_Rappels : `+empreinte+` contient 20 octets, numérotés de 0 à 19 ; `+//+` est la division entière, `+%+` le reste de la division._
+
+a) De quelles **deux** informations ce programme a-t-il besoin pour produire le même code que le téléphone ? Laquelle doit rester secrète ? **(1 pt)**
+
+b) Ce code contient **trois** erreurs. Pour chacune : le numéro de ligne, ce qui est faux, la correction. **(3 pts)**
+
+c) Le 9 mars 2027 à 8 h 30 min 20 s, il s'est écoulé 1 804 577 420 secondes depuis 1970. Quel compteur un générateur **correct** utilise-t-il ? Dans combien de secondes le code changera-t-il ? **(1 pt)**
+
+=== Question A4 – TOTP ou passkey face à l'hameçonnage (4 points)
+
+Une enseignante reçoit un courriel : « Votre compte NotaBene expire, reconnectez-vous. » Le lien mène à une copie de la page de connexion, hébergée sur `+notabene-lycee.example+`.
+
+a) Elle se connecte d'ordinaire avec un mot de passe et un code TOTP, et les saisit sur cette page. L'attaquant peut-il entrer dans le vrai _NotaBene_ ? Expliquer. **(1 pt)**
+
+b) Elle se connecte d'ordinaire avec une passkey. Pourquoi l'attaque échoue-t-elle ? Qui refuse : l'enseignante, le faux site, ou le navigateur ? **(1,5 pt)**
+
+c) La base de données de Keycloak est volée. Pour chacun des trois moyens — mot de passe, TOTP, passkey — dire ce que l'attaquant y trouve, et s'il peut s'en servir pour se connecter. **(1,5 pt)**
+
+=== Question A5 – Lire un flux d'authentification (3 points)
+
+Voici le flux de connexion du realm.
+
+[source,text]
+----
+1.   Username Password Form                     Required
+2.   Sous-flux « second facteur »               Conditional
+3.       Condition - user role (enseignant)     Required
+4.       OTP Form                               Required
+----
+
+a) Un **élève** se connecte. Que lui demande-t-on ? **(0,5 pt)**
+
+b) Une **enseignante** qui a enrôlé son téléphone se connecte. Que lui demande-t-on ? **(0,5 pt)**
+
+c) Un **enseignant** nouvellement arrivé, qui n'a jamais enrôlé de téléphone, se connecte. Que se passe-t-il ? **(1 pt)**
+
+d) Une enseignante perd son téléphone. Quel mécanisme, mis en place **avant** la perte, lui évite de perdre l'accès à son compte ? Citer une précaution d'usage qu'il impose. **(1 pt)**
