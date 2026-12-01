@@ -1,0 +1,52 @@
+# Authentification moderne avec Keycloak — TP BTS SIO2 (bloc 3)
+
+Quatre séances de 4 heures pour comprendre et pratiquer l'authentification
+déléguée : connexion unique (SSO), authentification forte, fédération d'identité,
+puis sécurisation de sa propre application.
+
+| Séance | Thème | Dossier |
+|---|---|---|
+| 1 | Fondamentaux et SSO : Grafana délègue sa connexion à Keycloak | `seance-1-sso/` |
+| 2 | Authentification forte : TOTP, passkeys, verrouillage | `seance-2-auth-forte/` |
+| 3 | Fédération GitHub, rôles, déconnexion globale | `seance-3-federation/` |
+| 4 | Sa propre application : client OIDC, API, attaques | `seance-4-app-oidc/` |
+
+## Démarrage
+
+Le dossier du TP doit être sur le **Bureau local**, pas sur le disque réseau `P:`.
+
+```bash
+cp environnement/.env.example environnement/.env   # puis remplissez .env
+bash outils/verifier-poste.sh                      # Docker, ports, images
+cd environnement && docker compose up -d
+```
+
+| Adresse | Service |
+|---|---|
+| http://keycloak.localhost:8080 | Keycloak (console d'administration) |
+| http://localhost:3000 | Grafana |
+
+Keycloak s'appelle `keycloak.localhost` et non `localhost` : c'est ce qui permet au
+navigateur **et** au conteneur Grafana de le joindre à la même adresse (voir les
+commentaires de `environnement/compose.yaml`).
+
+## Outils
+
+| Script | Rôle |
+|---|---|
+| `outils/verifier-poste.sh` | Avant de commencer : Docker, emplacement, ports, images |
+| `outils/verifier-seance-1.sh` | Fin de séance 1 : la connexion via Keycloak aboutit |
+| `outils/charger-realm.sh <nom>` | Repartir d'un point de départ de séance (efface l'existant) |
+| `outils/nettoyer-export.py` | Professeur : rendre un export de realm versionnable |
+
+## Points de départ de séance
+
+`environnement/realms/depart-seance-N.json` est l'état **corrigé** de la séance
+N-1. Un étudiant qui n'a pas terminé, ou dont le poste a changé, le charge avec
+`charger-realm.sh` et repart propre. Ces fichiers ne contiennent aucun secret :
+mots de passe et secret du client viennent de `.env` au moment de l'import.
+
+## Versions
+
+Keycloak 26.8.2 (`quay.io/keycloak/keycloak`), Grafana 13.3.2 — épinglées dans
+`environnement/compose.yaml`, vérifiées le 1er décembre 2026.

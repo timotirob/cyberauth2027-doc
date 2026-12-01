@@ -1,0 +1,5 @@
+# Les secrets vivent dans .env, jamais dans le dépôt
+.env
+
+# Realm copié ici par outils/charger-realm.sh : une copie, pas une source
+environnement/realms/import/*.json

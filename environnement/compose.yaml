@@ -1,0 +1,75 @@
+# =============================================================================
+# TP « Authentification moderne avec Keycloak » — environnement des 4 séances
+# =============================================================================
+# Deux conteneurs :
+#   - keycloak : le serveur d'identité (il connaît les comptes et les connecte) ;
+#   - grafana  : une application qui DÉLÈGUE sa connexion à Keycloak.
+#
+# Démarrage :   docker compose up -d
+# Arrêt :       docker compose down          (les données sont conservées)
+# Remise à zéro : docker compose down -v     (ATTENTION : efface tout)
+#
+# Les mots de passe ne sont pas ici : ils viennent du fichier .env
+# (copiez .env.example en .env, puis remplissez-le).
+# =============================================================================
+
+# Nom de projet fixé : sans lui, Docker le déduit du nom du dossier, et deux
+# dossiers de TP différents pourraient se partager les mêmes volumes par mégarde.
+name: tp-keycloak
+
+services:
+
+  keycloak:
+    # Image hébergée sur quay.io (pas sur Docker Hub). Version épinglée : avec
+    # « latest », le TP pourrait changer de comportement d'une semaine à l'autre.
+    image: quay.io/keycloak/keycloak:26.8.2
+    container_name: kc_keycloak
+    # start-dev : mode développement (HTTP sans certificat, base embarquée).
+    # --import-realm : charge au démarrage les fichiers de realms/import/.
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN_USER}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD}
+      # L'adresse PUBLIQUE de Keycloak, celle qu'il inscrit dans ses redirections
+      # et dans ses jetons. Elle doit être la même vue du navigateur et vue de
+      # Grafana : voir l'alias réseau plus bas.
+      KC_HOSTNAME: http://keycloak.localhost:8080
+      # Valeurs injectées dans un realm importé (${...} dans le fichier JSON).
+      GRAFANA_CLIENT_SECRET: ${GRAFANA_CLIENT_SECRET}
+      MDP_ALICE: ${MDP_ALICE}
+      MDP_BOB: ${MDP_BOB}
+    ports:
+      - "8080:8080"
+    volumes:
+      - keycloak_data:/opt/keycloak/data
+      - ./realms/import:/opt/keycloak/data/import:ro
+    networks:
+      default:
+        # LE point délicat du TP. Le navigateur joint Keycloak sur
+        # keycloak.localhost:8080 (tout nom en .localhost désigne la machine
+        # locale). Grafana, lui, est dans un conteneur : chez lui, « localhost »
+        # désigne son propre conteneur. Cet alias fait que, DANS le réseau Docker,
+        # keycloak.localhost désigne le conteneur Keycloak. Une seule adresse,
+        # valable des deux côtés.
+        aliases:
+          - keycloak.localhost
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    container_name: kc_grafana
+    depends_on:
+      - keycloak
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      # Lu par grafana.ini ($__env{...}) : le secret n'est écrit dans aucun fichier
+      # versionné.
+      GRAFANA_CLIENT_SECRET: ${GRAFANA_CLIENT_SECRET}
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/grafana.ini:/etc/grafana/grafana.ini:ro
+      - grafana_data:/var/lib/grafana
+
+volumes:
+  keycloak_data:
+  grafana_data:
